@@ -61,10 +61,9 @@ On first load the site starts at the **real date, time and weather in Sofia**. �
 | ![Ice age Sofia](docs/screenshots/impossible-sofia/ice-age-desktop.jpg) | ![Sofia after 100 years without people](docs/screenshots/impossible-sofia/abandoned-desktop.jpg) | ![The great flood](docs/screenshots/phase-g/flood-21h.jpg) |
 | **Ледникова София** | **София след 100 години без хора** | **Големият потоп** |
 
-<p align="center">
-  <img src="docs/screenshots/mobile-v2/390x844-closed.jpg" alt="Mobile view 390 x 844" width="240" /><br />
-  <sub><b>Mobile</b> — 390 × 844, horizontal pan over the panorama, bottom sheet controls</sub>
-</p>
+### Mobile views
+
+![Mobile views of Sofia and Vitosha, the bottom-sheet controls and the Sofia 2150 world](docs/screenshots/mobile-gallery.webp)
 
 ---
 
