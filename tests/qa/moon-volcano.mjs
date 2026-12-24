@@ -11,7 +11,7 @@ const failures = [];
 async function scene(width, height, query, name) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: name.startsWith('volcano') ? 'no-preference' : 'reduce' });
   page.on('pageerror', error => failures.push(`${name}: ${error.message}`));
-  const params = new URLSearchParams('qa=1&still=1&ui=0&date=2026-07-15&h=23');
+  const params = new URLSearchParams('qa=1&still=1&ui=0&date=2026-07-28&h=23');
   for (const [key, value] of new URLSearchParams(query)) params.set(key, value);
   await page.goto(`${base}?${params}`);
   await page.waitForFunction(() => !!window.__app?.comp?.blend, { timeout: 30000 });
@@ -33,6 +33,9 @@ try {
   assert(clear.state.moon[3] > 0.8, 'clear night moon visible');
   assert.equal(clear.state.volcano[0], 0, 'volcano off by default');
   await clear.page.close();
+  const set = await scene(1440, 900, 'date=2026-07-15&w=clear', 'night-moon-has-set');
+  assert.equal(set.state.moon[3], 0, 'no Moon after it has set over Sofia');
+  await set.page.close();
   const landscapeMoon = await scene(844, 390, 'w=clear', 'night-clear-landscape');
   const landscapeCrop = await landscapeMoon.page.evaluate(() => window.__app.comp.view.cov);
   assert(landscapeMoon.state.moon[1] - 0.024 > landscapeCrop[1], 'landscape moon fully within vertical crop');
@@ -63,7 +66,7 @@ try {
   const lite = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await lite.goto(`${base}?lite=1&volcano=1`);
   assert.equal(await lite.locator('.static-volcano-art svg').count(), 1, 'lite eruption art exists');
-  assert.equal(await lite.locator('canvas').count(), 0, 'lite bypasses WebGL');
+  assert.equal(await lite.locator('#gl').count(), 0, 'lite bypasses WebGL');
   await lite.screenshot({ path: `${out}/volcano-lite-390x844.png` });
   await lite.close();
   const failedWebGL = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -115,7 +118,6 @@ try {
   await ui.goto(`${base}?qa=1&date=2026-07-15&h=23&w=clear&volcano=1`);
   await ui.waitForFunction(() => !!window.__app?.comp?.blend);
   assert.equal(await ui.evaluate(() => window.__app.state.S.volcano), true, 'the direct volcano URL still works');
-  await ui.locator('#mobileOpen').click();
   assert.equal(await ui.locator('#weather button').count(), 6, 'existing weather modes remain');
   await ui.locator('#weather button[data-w="rain"]').click();
   assert.equal(await ui.evaluate(() => window.__app.state.S.volcano), true, 'weather change preserves volcano');

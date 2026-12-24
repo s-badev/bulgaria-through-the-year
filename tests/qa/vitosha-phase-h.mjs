@@ -28,11 +28,11 @@ async function settled(page) {
   }, frame);
 }
 async function seek(page, hour) {
-  await page.locator('#specialHour').fill(String(hour));
+  await page.locator('#hour').fill(String(hour));
   await settled(page);
 }
 async function capture(page, name) {
-  const raw = await page.screenshot({ style: '#app > :not(.special-world) { visibility: hidden !important; }' });
+  const raw = await page.screenshot({ style: '#app > :not(#stage), #stage > :not(.special-world) { visibility: hidden !important; }' });
   await sharp(raw).jpeg({ quality: 87, mozjpeg: true }).toFile(`${out}/${name}.jpg`);
 }
 const solarHour = (page, elevation) => page.evaluate(elevation => {
@@ -57,7 +57,7 @@ try {
     await open(page, id);
     await ready(page, id);
     const sunset = await page.evaluate(() => window.__app.state.times.set);
-    const times = [[12, '12'], [15, '15'], [sunset, 'sunset'], [await solarHour(page, 3), 'blend-day-dusk'],
+    const times = [[12, '12'], [15, '15'], [sunset, 'sunset'], [await solarHour(page, 6.5), 'blend-day-dusk'],
       [await solarHour(page, -7), 'blend-dusk-night'], [21, '21'], [0, '00']];
     for (const [hour, tag] of times) {
       await seek(page, hour);
@@ -76,14 +76,14 @@ try {
     await page.locator(`[data-condition=${extreme}]`).click();
     await seek(page, 21);
     await capture(page, `${id}-${extreme}`);
-    for (const hour of [12, 21, 15, 0, 12]) await page.locator('#specialHour').fill(String(hour));
+    for (const hour of [12, 21, 15, 0, 12]) await page.locator('#hour').fill(String(hour));
     await settled(page);
     await page.waitForFunction(() => [...window.__app.special.layers[0].plates.visible.values()].some(weight => weight > .99));
     assert(await page.evaluate(() => window.__app.state.S.hour === 12 && !window.__app.gl.isContextLost()));
     await seek(page, sunset - .03);
-    await page.locator('#specialPlay').click();
+    await page.locator('#play').click();
     await page.waitForFunction(() => window.__app.state.S.hour > window.__app.state.times.set + .05);
-    await page.locator('#specialPlay').click();
+    await page.locator('#play').click();
     await page.close();
     console.log(`PASS ${id}: daylight, dusk, two half blends, night, atmosphere and playback`);
   }
@@ -108,8 +108,8 @@ try {
       await capture(page, `${id}-${width}x${height}`);
       if (width < height) {
         const cdp = await page.context().newCDPSession(page);
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: width * .7, y: height * .5 }] });
-        for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: width * (.7 - i * .03), y: height * .5 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: width * .7, y: height * .2 }] });
+        for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: width * (.7 - i * .03), y: height * .2 }] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await cdp.detach();
         await page.waitForFunction(x => Math.abs(document.querySelector('.special-world-layer:last-child .special-plates').getBoundingClientRect().x - x) > 20, before.x);

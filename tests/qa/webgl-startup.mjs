@@ -29,11 +29,14 @@ function monitor(page, name) {
 
 async function coverage(page, selector, name) {
   const { width, height } = page.viewportSize();
-  assert.deepEqual(await page.locator(selector).boundingBox(), { x: 0, y: 0, width, height }, `${name}: covers the viewport`);
+  const picture = await page.locator(selector).boundingBox(), menu = await page.locator('#menu').boundingBox();
+  assert(picture.x === 0 && picture.y === 0 && picture.width === width && picture.y + picture.height >= menu.y, `${name}: covers everything above the menu`);
+  assert(Math.abs(menu.y + menu.height - height) < 1, `${name}: the menu ends at the bottom`);
+  if (picture.height < height) assert(await page.locator('#mirror').evaluate(node => node.getBoundingClientRect().bottom >= innerHeight - 1), `${name}: the reflection continues under the menu`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${name}: no horizontal overflow`);
   const frame = await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 82 });
   for (const left of [0, width - 10]) {
-    const strip = await sharp(frame).extract({ left, top: Math.round(height * .28), width: 10, height: Math.round(height * .25) }).toBuffer();
+    const strip = await sharp(frame).extract({ left, top: Math.round(menu.y * .5), width: 10, height: Math.round(menu.y * .45) }).toBuffer();
     const { channels } = await sharp(strip).stats();
     assert(channels.some(channel => channel.mean > 30 && channel.stdev > 8), `${name}: edge contains photograph pixels`);
   }
@@ -58,51 +61,39 @@ try {
     assert(renderer.active && renderer.renders > 0);
     assert.deepEqual(renderer.viewport, [0, 0, ...renderer.buffer]);
     assert.equal(await page.locator('#gl').count(), 1);
-    assert.equal(await page.locator('.static-view, #panel input[type=date], dialog[open]').count(), 0);
+    assert.equal(await page.locator('.static-view, #menu input[type=date], dialog[open]').count(), 0);
     await coverage(page, '#gl', `normal-${label}`);
 
-    const open = async () => { if (mobile) await page.locator('#mobileOpen').click(); };
-    const panel = page.locator('#panel');
-    if (mobile) assert(!await panel.isVisible());
-    await open();
+    const panel = page.locator('#menu');
     assert(await panel.isVisible());
-    const entry = panel.locator('#specialEntry');
-    assert.equal(await entry.evaluate(button => button.previousElementSibling.id), 'seasons');
+    const entry = panel.locator('#worlds');
     assert.equal(await page.getByRole('button', { name: 'Другата София', exact: true }).count(), 1);
     await panel.locator('#play').click();
     await page.waitForFunction(() => window.__app.state.S.hour > 12.03);
     await panel.locator('#play').click();
     await panel.locator('[data-s=winter]').click();
-    await open();
     await panel.locator('[data-w=rain]').click();
     assert.deepEqual(await page.evaluate(() => [window.__app.state.seasonName, window.__app.state.S.weather]), ['winter', 'rain']);
 
     if (width === 1920 || width === 390) {
-      await open();
       await entry.click();
-      const picker = panel.locator('#specialPicker');
+      const picker = panel.locator('#rowWorlds');
       assert(await picker.isVisible());
       assert.equal(await page.locator('dialog[open]').count(), 0);
       const worlds = picker.locator('[data-special]:enabled');
       assert.equal(await worlds.count(), 6);
       await page.evaluate(() => { window.startGL = window.__app.gl; window.startClock = window.__app.clock; });
       for (let i = 0; i < 6; i++) {
-        if (mobile && i > 0) {
-          await open();
-          await panel.locator('#specialChange').click();
-        }
         const button = worlds.nth(i), id = await button.getAttribute('data-special');
         await button.click();
         await page.waitForFunction(id => window.__app.special.id === id && !!document.querySelector('.special-world-layer.is-visible img'), id);
         if (i === 0) await page.screenshot({ path: `${out}/world-${label}.jpg`, type: 'jpeg', quality: 80 });
       }
-      await open();
-      await panel.locator('#specialBack').click();
+      await panel.locator('#back').click();
       await page.waitForFunction(() => !window.__app.special.id);
       assert(await page.evaluate(() => window.__app.gl === window.startGL && window.__app.clock === window.startClock));
       assert.deepEqual(await page.evaluate(() => [window.__app.state.seasonName, window.__app.state.S.weather, window.__app.state.S.playing]), ['winter', 'rain', false]);
     }
-    if (mobile) assert(!await panel.isVisible());
     await page.waitForLoadState('networkidle');
     assert.deepEqual([run.console, run.errors, run.requests], [[], [], []], run.name);
     await page.close();
@@ -114,12 +105,12 @@ try {
       HTMLCanvasElement.prototype.getContext = function (kind, ...args) { return kind === 'webgl2' ? null : get.call(this, kind, ...args); };
     });
     await unsupported.goto(sceneURL);
-    const staticPhoto = unsupported.locator('.static-view > img');
+    const staticPhoto = unsupported.locator('.static-view #still');
     await staticPhoto.evaluate(img => img.decode());
     assert.equal(await unsupported.locator('.static-view').getAttribute('data-reason'), 'webgl-unavailable');
-    assert.equal(await unsupported.locator('#gl, #panel').count(), 0);
+    assert.equal(await unsupported.locator('#gl').count(), 0);
     assert.equal(await staticPhoto.evaluate(img => getComputedStyle(img).objectFit), 'cover');
-    await coverage(unsupported, '.static-view > img', `fallback-${label}`);
+    await coverage(unsupported, '.static-view #still', `fallback-${label}`);
     assert(fallback.console.some(line => line.includes('webgl-unavailable')));
     assert.deepEqual([fallback.errors, fallback.requests], [[], []]);
     await unsupported.close();

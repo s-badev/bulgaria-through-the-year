@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { Planes } from '../../src/life/air.js';
 
-const output = 'docs/screenshots/aircraft';
+const output = process.env.QA_SCREENSHOT_DIR || 'tests/qa-out/aircraft';
 fs.mkdirSync(output, { recursive: true });
 const W = 1672;
 const scenarios = [
@@ -54,7 +54,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   async function ready(hour) {
-    await page.goto(`http://127.0.0.1:8080/?qa=1&still=1&reduce=1&date=2026-07-15&h=${hour}&w=clear&ui=0`);
+    await page.goto(`http://127.0.0.1:${process.argv[2] || 8080}/?qa=1&still=1&reduce=1&date=2026-07-15&h=${hour}&w=clear&ui=0`);
     await page.waitForFunction(() => window.__app && window.__app.clock.frame > 5);
     await page.waitForTimeout(500);
   }

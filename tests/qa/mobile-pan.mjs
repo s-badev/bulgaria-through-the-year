@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 
 const base = `http://127.0.0.1:${process.argv[2] || process.env.QA_PORT || 8080}/`;
-const output = 'docs/screenshots/mobile-pan';
+const output = process.env.QA_SCREENSHOT_DIR || 'tests/qa-out/mobile-pan';
 fs.mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const sizes = [[360, 640], [390, 844], [412, 915], [360, 500], [390, 700], [844, 390]];
@@ -46,13 +46,14 @@ async function shot(page, name) {
   await page.evaluate(() => document.activeElement?.blur());
   await page.screenshot({ path: path.join(output, `${name}.jpg`), type: 'jpeg', quality: 45 });
 }
-async function headerGap(page) {
+/** Everything a visitor can press is in the menu; the photograph above it is free. */
+async function freePhoto(page) {
   const result = await page.evaluate(() => {
-    const more = document.querySelector('#moreBtn').getBoundingClientRect();
-    const title = document.querySelector(document.body.classList.contains('title-hidden') ? '#titleRestore' : '.title').getBoundingClientRect();
-    return { left: title.right, right: more.left, overflow: document.documentElement.scrollWidth > innerWidth };
+    const menu = document.querySelector('#menu').getBoundingClientRect(), hits = new Set();
+    for (let x = 10; x < innerWidth; x += 20) for (let y = 4; y < menu.top - 2; y += 20) hits.add(document.elementFromPoint(x, y)?.id);
+    return { hits: [...hits], overflow: document.documentElement.scrollWidth > innerWidth };
   });
-  assert(result.right - result.left >= 8 && !result.overflow, JSON.stringify(result));
+  assert(result.hits.length === 1 && result.hits[0] === 'gl' && !result.overflow, JSON.stringify(result));
 }
 
 try {
@@ -66,15 +67,13 @@ try {
     await page.goto(base + '?intro=1&still=1');
     await ready(page);
     assert(!(await page.evaluate(() => window.__app.demo.on)), `${name}: no automatic demo`);
-    assert(!(await page.locator('#demoBar').isVisible()) && !(await page.locator('#caption').isVisible()));
     assert(!(await page.locator('#intro').isVisible()));
     if (width === 360 && height === 640) {
-      await page.locator('#moreBtn').tap();
-      await page.locator('#demoBtn').tap();
+      await page.locator('#demo').tap();
       assert(await page.evaluate(() => window.__app.demo.on), 'manual demo remains available');
-      await page.locator('#demoStop').tap();
+      await page.locator('#demo').tap();
       const before = await crop(page);
-      await drag(cdp, Math.round(width * .85), Math.round(width * .15), Math.round(height * .48));
+      await drag(cdp, Math.round(width * .85), Math.round(width * .15), Math.round(height * .2));
       const moved = await crop(page);
       assert(moved.pan > before.pan + .05, 'pan works with normal animated zoom');
       await page.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { gamma: 16, beta: 45 })));
@@ -93,14 +92,9 @@ try {
       document.body.append(bar);
       visualViewport.dispatchEvent(new Event('resize'));
     });
-    assert(!(await page.locator('#panel').isVisible()));
-    await headerGap(page);
-    await page.locator('#titleHide').tap();
-    await headerGap(page);
-    await page.locator('#titleRestore').tap();
-    await headerGap(page);
+    await freePhoto(page);
 
-    const y = Math.round(height * .48), start = Math.round(width * .15), end = Math.round(width * .85);
+    const y = Math.round(height * .2), start = Math.round(width * .15), end = Math.round(width * .85);
     const initial = await crop(page);
     bounded(initial);
     assert(Math.abs(initial.x + initial.width / 2 - initial.center) < .005 || initial.width === 1, `${name}: NDK centred`);
@@ -115,23 +109,19 @@ try {
     bounded(right);
     assert(right.pan > .999 || right.width === 1, `${name}: right edge reached`);
     await shot(page, `${name}-right`);
-    assert(!(await page.locator('#panel').isVisible()), 'drag does not open controls');
-    assert.equal(await page.locator('#mobileOpen').getAttribute('aria-expanded'), 'false');
+    assert(!(await page.locator('#rowMore').isVisible()) && !(await page.locator('#rowWorlds').isVisible()), 'drag does not open anything');
+    await freePhoto(page);
 
     if (right.width < 1) {
       const saved = right.pan;
-      await page.locator('#mobileOpen').click();
-      assert(await page.locator('#panel').isVisible(), 'controls reopen after dragging');
-      await page.locator('[data-s="winter"]').click();
-      assert(!(await page.locator('#panel').isVisible()));
+      await page.locator('[data-s="winter"]').tap();
+      await page.waitForFunction(() => window.__app.state.seasonName === 'winter', null, { timeout: 400 }); // the first tap after a drag reaches the button
       assert(Math.abs((await crop(page)).pan - saved) < .00001, 'season preserves pan');
-      await page.locator('#mobileOpen').click();
-      await page.locator('[data-w="fog"]').click();
-      assert(!(await page.locator('#panel').isVisible()));
+      await page.locator('[data-w="fog"]').tap();
       assert(Math.abs((await crop(page)).pan - saved) < .00001, 'weather preserves pan');
-      await page.locator('#mobileOpen').click();
-      for (const selector of ['#hour', '#wind', '#fogLvl']) await page.locator(selector).fill(selector === '#hour' ? '16' : '.6');
-      await page.locator('#mobileDone').click();
+      await page.locator('#more').tap();
+      for (const selector of ['#hour', '#wind2', '#fog2']) await page.locator(selector).fill(selector === '#hour' ? '16' : '.6');
+      await page.locator('#more').tap();
       assert(Math.abs((await crop(page)).pan - saved) < .00001, 'sliders preserve pan');
       await page.evaluate(() => { window.__app.quality.scale = .75; window.__app.quality.onChange(); });
       assert(Math.abs((await crop(page)).pan - saved) < .00001, 'quality preserves pan');
@@ -153,27 +143,27 @@ try {
     }
     await page.waitForTimeout(300);
     const reset = await crop(page);
-    assert(Math.abs(reset.pan - initial.pan) < .002, `${name}: double tap resets framing`);
+    // The menu may be a line taller now, so the centre is asked for again.
+    const centre = await page.evaluate(() => window.__app.comp.centerPan());
+    assert(Math.abs(reset.pan - centre) < .002, `${name}: double tap resets framing`);
     bounded(reset);
     await page.reload();
     await ready(page);
-    assert(Math.abs((await crop(page)).pan - initial.pan) < .002, `${name}: pan is not stored across reloads`);
+    assert(Math.abs((await crop(page)).pan - await page.evaluate(() => window.__app.comp.centerPan())) < .002, `${name}: pan is not stored across reloads`);
     await context.close();
     console.log(`PASS ${name}: centre, both edges, reset, preserved state, buttons and demo`);
   }
   const narrow = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
   await narrow.goto(base + '?qa=1&reduce=1');
   await ready(narrow);
-  await headerGap(narrow);
-  await narrow.locator('#titleHide').tap();
-  await headerGap(narrow);
-  console.log('PASS 320x568 header and restore button separation');
+  await freePhoto(narrow);
+  console.log('PASS 320x568 nothing over the photograph');
   await narrow.close();
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await desktop.goto(base + '?qa=1&still=1&reduce=1&date=2026-04-22&h=12&w=clear');
   await desktop.waitForFunction(() => window.__app && Object.values(window.__app.scene.photos).every(photo => photo.state !== 'loading'));
   await desktop.waitForTimeout(2000);
-  await desktop.evaluate(() => { window.__app.clock.stop(); document.querySelector('#version').textContent = 'версия QA'; document.querySelector('.loading')?.remove(); });
+  await desktop.evaluate(() => { window.__app.clock.stop(); document.querySelector('.loading')?.remove(); });
   const before = await sharp('tests/qa/fixtures/desktop-base.webp').removeAlpha().raw().toBuffer();
   const after = await sharp(await desktop.screenshot()).removeAlpha().raw().toBuffer();
   let changed = 0;

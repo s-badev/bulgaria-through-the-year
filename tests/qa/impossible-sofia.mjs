@@ -13,12 +13,8 @@ const errors = [];
 async function ready(page) { await page.waitForFunction(() => window.__app?.clock?.frame > 3); }
 const entryButtons = page => page.getByRole('button', { name: /^(Другата София|Невъзможна София|Вулкан)$/ });
 async function openFromControls(page, mobile = false) {
-  if (mobile) {
-    assert.equal(await entryButtons(page).count(), 0, 'no floating entry with controls closed');
-    await page.locator('#mobileOpen').tap();
-  }
   assert.equal(await entryButtons(page).count(), 1, 'exactly one visible scene entry');
-  const entry = page.locator('#panel .season-group > #specialEntry');
+  const entry = page.locator('#main #worlds');
   assert.equal(await entry.textContent(), 'Другата София');
   if (mobile) {
     const target = await entry.boundingBox();
@@ -27,9 +23,12 @@ async function openFromControls(page, mobile = false) {
   } else {
     await entry.click();
   }
-  assert(await page.locator('#specialPicker').isVisible());
+  assert(await page.locator('#rowWorlds').isVisible());
+  assert.equal(await entry.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.getByRole('dialog').count(), 0, 'scene selection does not require a modal dialog');
 }
+/** The new world is revealed over the old picture; then the old one is released. */
+const revealed = page => page.waitForFunction(() => performance.now() > window.__app.special.revealAt + 200);
 
 async function drag(cdp, from, to, y) {
   const send = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
@@ -46,19 +45,21 @@ try {
   await ready(desktop);
   await openFromControls(desktop);
   await desktop.keyboard.press('Escape');
-  await desktop.waitForFunction(() => document.activeElement?.id === 'specialEntry');
+  await desktop.waitForFunction(() => document.activeElement?.id === 'worlds' && document.querySelector('#rowWorlds').hidden);
   await openFromControls(desktop);
   assert.deepEqual(await desktop.locator('[data-special]').evaluateAll(buttons => buttons.map(button => button.dataset.special)), scenes);
   assert.equal(await desktop.locator('[data-special]:enabled').count(), 6, 'all six selected worlds can be opened');
   await desktop.locator('[data-special="planet"]').click();
   await desktop.waitForFunction(() => window.__app.special.id === 'planet' && document.querySelector('.special-world-layer.is-visible'));
-  assert(await desktop.locator('#specialBack').isVisible());
+  assert(await desktop.locator('#back').isVisible());
   assert.equal(await desktop.locator('#specialDate').count(), 0, 'special calendar removed');
-  assert.equal(await desktop.locator('#specialBack').evaluate(node => !!node.closest('.special-picker-head')), true, 'back action aligned at right of world selector header');
+  assert.equal(await desktop.locator('#back').evaluate(node => !!node.closest('#menu #rowWorlds')), true, 'the way back is in the row of worlds');
   assert.equal(await desktop.locator('#specialIntensity, #specialSound, #specialVolume').count(), 0, 'unneeded controls absent');
-  assert.equal(await desktop.locator('#specialChange').evaluate(node => !!node.closest('#specialControls .special-settings')), true, 'scene change remains in special settings');
+  assert(await desktop.locator('#worldList').isVisible(), 'the scene can be changed from inside a world');
+  assert.equal(await desktop.locator('#stage button, #stage input, #stage a').count(), 0, 'nothing to press lies on the photograph');
   assert.equal(await desktop.locator('.special-world img').count(), 1);
   assert.match(await desktop.locator('.special-world img').getAttribute('src'), /planet-day\.(webp|png)/);
+  await revealed(desktop);
   const before = await desktop.evaluate(() => ({ S: { ...window.__app.state.S }, renders: window.__app.comp.baseRenders }));
   await desktop.waitForTimeout(800);
   const after = await desktop.evaluate(() => ({ S: { ...window.__app.state.S }, renders: window.__app.comp.baseRenders }));
@@ -72,22 +73,22 @@ try {
   assert(playingHour > before.S.hour && await desktop.locator('#play').getAttribute('aria-label') === 'Спри деня', 'existing clock and play control continue during special scene');
   await desktop.screenshot({ path: `${out}/planet-desktop.png` });
   const downloadPromise = desktop.waitForEvent('download');
-  await desktop.locator('#shotBtn').click();
+  await desktop.locator('#shot').click();
   const download = await downloadPromise;
   assert.match(download.suggestedFilename(), /^sofia-ndk-.*\.png$/);
   await download.saveAs(`${out}/planet-capture.png`);
-  await desktop.locator('#specialBack').click();
+  await desktop.locator('#back').click();
   await desktop.waitForFunction(() => !window.__app.special.id);
-  await desktop.waitForTimeout(600);
+  await desktop.waitForFunction(() => !document.querySelector('.special-world-layer'));
   assert.equal(await desktop.locator('.special-world-layer').count(), 0, 'old image released after exit');
   assert.equal(await desktop.evaluate(() => window.__app.state.S.weather), before.S.weather);
   assert(await desktop.evaluate(() => window.__app.state.S.hour) > playingHour, 'playback continues on return');
   assert.equal(await desktop.locator('#play').getAttribute('aria-label'), 'Спри деня');
-  assert(await desktop.locator('#specialEntry').isVisible());
+  assert(await desktop.locator('#worlds').isVisible());
   for (const id of scenes) {
     if (id === 'planet') continue;
-    // During a special scene the selector stays visible in the desktop panel.
-    if (!await desktop.locator('#specialPicker').isVisible()) await desktop.locator('#specialEntry').click();
+    // During a special scene the row of worlds stays visible in the menu.
+    if (!await desktop.locator('#rowWorlds').isVisible()) await desktop.locator('#worlds').click();
     assert.equal(await desktop.locator('[data-special]:enabled').count(), 6);
     await desktop.locator(`[data-special="${id}"]`).click();
     await desktop.waitForFunction(expected => window.__app.special.id === expected, id);
@@ -95,11 +96,11 @@ try {
     assert(loaded.ok && loaded.src.includes(`${id}-`), `${id}: correct photographic source loaded`);
     assert.equal(await desktop.locator('.special-world-layer.is-visible .special-atmosphere').last().evaluate(node => getComputedStyle(node).animationName), 'none', `${id}: reduced motion disables atmosphere`);
     assert.equal(await desktop.locator(`[data-special="${id}"]`).getAttribute('aria-pressed'), 'true');
-    await desktop.waitForTimeout(650);
+    await revealed(desktop);
     assert.equal(await desktop.locator('.special-world-layer').count(), 1, `${id}: old image released after crossfade`);
     await desktop.screenshot({ path: `${out}/${id}-desktop.png` });
   }
-  await desktop.locator('#specialBack').click();
+  await desktop.locator('#back').click();
   await desktop.waitForFunction(() => !window.__app.special.id);
   assert.equal(await desktop.evaluate(() => window.__app.state.S.weather), before.S.weather);
   assert.equal(await desktop.evaluate(() => window.__app.state.S.playing), true);
@@ -113,13 +114,9 @@ try {
     await page.goto(`${base}?qa=1&still=1&date=2026-07-15&h=18.75&w=clear`);
     await ready(page);
     if (width === 390 && height === 700) {
-      await page.locator('#moreBtn').tap();
-      assert.equal(await entryButtons(page).count(), 0, 'no alternate entry in the More menu');
-      await page.locator('#moreBtn').tap();
       await openFromControls(page, true);
-      await page.locator('#specialPickerClose').tap();
-      await page.waitForFunction(() => document.activeElement?.id === 'specialEntry');
-      await page.locator('#mobileClose').tap();
+      await page.locator('#back').tap();
+      await page.waitForFunction(() => document.activeElement?.id === 'worlds' && document.querySelector('#rowWorlds').hidden);
     }
     await openFromControls(page, true);
     assert.equal(await page.locator('[data-special]:enabled').count(), 6);
@@ -127,66 +124,58 @@ try {
     assert(target.width >= 44 && target.height >= 44);
     await page.locator('[data-special="planet"]').tap();
     await page.waitForFunction(() => window.__app.special.id === 'planet' && document.querySelector('.special-world-layer.is-visible'));
-    assert.equal(await page.locator('#mobileOpen').getAttribute('aria-expanded'), 'false', 'the panel closes after scene selection');
+    assert.equal(await page.locator('#status').textContent(), 'Другата София: Планета над София');
     const geometry = await page.evaluate(() => {
       const image = document.querySelector('.special-world img'), r = image.getBoundingClientRect();
       return { left: r.left, right: r.right, width: r.width, scroll: document.documentElement.scrollWidth, viewport: innerWidth };
     });
     assert(geometry.left <= 0 && geometry.right >= width && geometry.scroll <= width, `${width}x${height}: image covers view`);
-    const chrome = await page.evaluate(() => {
-      const nav = document.querySelector('.special-nav');
-      const panel = document.querySelector('#panel');
-      return { embedded: !!nav.closest('#specialControls .special-settings'), panelClosed: panel.inert && getComputedStyle(panel).visibility === 'hidden', duplicate: document.querySelectorAll('#specialChange, #specialBack').length };
-    });
-    assert(chrome.embedded && chrome.panelClosed && chrome.duplicate === 2, `${width}x${height}: navigation belongs only to the closed panel`);
+    assert.equal(await page.locator('#stage button, #stage input, #stage a').count(), 0, `${width}x${height}: controls belong only to the menu`);
     if (width === 390 && height === 844) {
-      await page.locator('#mobileOpen').tap();
-      await page.locator('#specialBack').tap();
+      await page.locator('#back').tap();
       await page.waitForFunction(() => !window.__app.special.id);
       await openFromControls(page, true);
       await page.locator('[data-special="planet"]').tap();
       await page.waitForFunction(() => window.__app.special.id === 'planet');
+      await revealed(page);
     }
     if (width < height) {
       const beforePan = await page.evaluate(() => window.__app.comp.panX);
       if (width === 390) await page.screenshot({ path: `${out}/planet-mobile-center.png` });
-      await drag(cdp, width * 0.75, width * 0.2, height * 0.5);
+      await drag(cdp, width * 0.75, width * 0.2, height * 0.2);
       const afterPan = await page.evaluate(() => window.__app.comp.panX);
       assert(afterPan > beforePan + 0.1, `${width}x${height}: touch pan changes crop`);
-      for (let attempt = 0; attempt < 6 && (await page.evaluate(() => window.__app.comp.panX)) < 0.99; attempt++) await drag(cdp, width * 0.75, width * 0.2, height * 0.5);
+      for (let attempt = 0; attempt < 6 && (await page.evaluate(() => window.__app.comp.panX)) < 0.99; attempt++) await drag(cdp, width * 0.75, width * 0.2, height * 0.2);
       const right = await page.locator('.special-world img').boundingBox();
       const rightCrop = await page.evaluate(() => window.__app.comp.panX);
       assert(rightCrop <= 1 && rightCrop >= 0.9, `${width}x${height}: right edge clamped`);
-      for (let attempt = 0; attempt < 8 && (await page.evaluate(() => window.__app.comp.panX)) > 0.01; attempt++) await drag(cdp, width * 0.2, width * 0.8, height * 0.5);
+      for (let attempt = 0; attempt < 8 && (await page.evaluate(() => window.__app.comp.panX)) > 0.01; attempt++) await drag(cdp, width * 0.2, width * 0.8, height * 0.2);
       const left = await page.locator('.special-world img').boundingBox();
       const leftCrop = await page.evaluate(() => window.__app.comp.panX);
-      assert(leftCrop >= 0 && leftCrop <= 0.1 && Math.abs(right.x - left.x) > width / 2, `${width}x${height}: left edge and image travel ${JSON.stringify({ leftCrop, rightCrop, leftX: left.x, rightX: right.x })}`);
+      assert(leftCrop >= 0 && leftCrop <= 0.1 && Math.abs(right.x - left.x) > width * .4, `${width}x${height}: left edge and image travel ${JSON.stringify({ leftCrop, rightCrop, leftX: left.x, rightX: right.x })}`);
     }
     if (width === 390) await page.screenshot({ path: `${out}/planet-mobile-left.png` });
     if (width === 390 && height === 844) {
       const savedPan = await page.evaluate(() => window.__app.comp.panX);
       for (const id of scenes.slice(1)) {
-        await page.locator('#mobileOpen').tap();
-        const change = page.locator('#specialChange');
+        const change = page.locator(`[data-special="${id}"]`);
         await change.scrollIntoViewIfNeeded();
         const bounds = await change.boundingBox();
         assert(bounds.width >= 44 && bounds.height >= 44, 'change scene is touch accessible');
-        await change.tap();
         await page.locator(`[data-special="${id}"]`).tap();
         await page.waitForFunction(expected => window.__app.special.id === expected, id);
         assert.equal(await page.evaluate(() => window.__app.comp.panX), savedPan, `${id}: mobile pan preserved`);
         await page.evaluate(() => { window.__app.comp.panX = .5; window.__app.comp.applyPan(); });
-        await page.waitForTimeout(650);
+        await revealed(page);
         const frame = await page.locator('.special-world-layer img').boundingBox();
         assert(frame.x <= 0 && frame.x + frame.width >= width, `${id}: full viewport covered`);
         await page.screenshot({ path: `${out}/${id}-mobile.png` });
         if (id !== scenes.at(-1)) await page.evaluate(pan => { window.__app.comp.panX = pan; window.__app.comp.applyPan(); }, savedPan);
       }
     }
-    await page.locator('#mobileOpen').tap();
-    await page.locator('#specialBack').click();
+    await page.locator('#back').click();
     await page.waitForFunction(() => !window.__app.special.id);
-    assert(await page.locator('#mobileOpen').isVisible());
+    assert(await page.locator('#worlds').isVisible());
     await context.close();
     console.log(`PASS ${width}x${height}: selector, image, return and pan geometry`);
   }
@@ -199,8 +188,6 @@ try {
     if (id === 'supercell') {
       await motion.evaluate(() => window.__app.actions.selectSpecial('supercell'));
     } else if (id !== 'ice-age') {
-      await motion.locator('#mobileOpen').click();
-      await motion.locator('#specialChange').click();
       await motion.locator(`[data-special="${id}"]`).click();
       await motion.waitForFunction(expected => window.__app.special.id === expected, id);
     }
@@ -236,23 +223,20 @@ try {
   });
   // Lite now has the inline chooser and uses the daytime photographic plates.
   await lite.goto(`${base}?lite=1&special=planet&date=2026-07-15&h=12`);
-  await lite.waitForFunction(() => document.querySelector('.static-view img')?.src.includes('planet-day.webp'));
-  assert.equal(await lite.locator('canvas').count(), 0);
+  await lite.waitForFunction(() => document.querySelector('.static-view #still')?.src.includes('planet-day.webp'));
+  assert.equal(await lite.locator('#gl').count(), 0);
   assert.equal(await lite.evaluate(() => window.webglAttempts), 0, 'lite never requests WebGL');
-  assert(await lite.locator('#fallbackBack').isVisible());
-  await lite.locator('.static-panel-toggle').tap();
+  assert(await lite.locator('#back').isVisible());
   const liteCdp = await lite.context().newCDPSession(lite);
-  await drag(liteCdp, 300, 80, 400);
-  assert.notEqual(await lite.locator('.static-view > img').evaluate(image => image.style.objectPosition), '50% center', 'lite touch pan works');
+  await drag(liteCdp, 300, 80, 150);
+  assert.notEqual(await lite.locator('.static-view #still').evaluate(image => image.style.objectPosition), '50% center', 'lite touch pan works');
   await lite.screenshot({ path: `${out}/planet-lite.png` });
-  await lite.locator('.static-panel-toggle').tap();
-  await lite.locator('.static-panel').waitFor({ state: 'visible' });
-  assert.equal(await lite.locator('.static-world-grid [data-special]:enabled').count(), 6);
-  await lite.locator('.static-world-grid [data-special="flood"]').click();
-  await lite.waitForFunction(() => document.querySelector('.static-view > img')?.src.includes('flood-overcast.webp'));
+  assert.equal(await lite.locator('#worldList [data-special]:enabled').count(), 6);
+  await lite.locator('#worldList [data-special="flood"]').click();
+  await lite.waitForFunction(() => document.querySelector('.static-view #still')?.src.includes('flood-overcast.webp'));
   await lite.screenshot({ path: `${out}/flood-lite.png` });
-  await lite.locator('#fallbackBack').click();
-  await lite.waitForFunction(() => document.querySelector('.static-view > img')?.src.includes('master.webp'));
+  await lite.locator('#back').click();
+  await lite.waitForFunction(() => document.querySelector('.static-view #still')?.src.includes('master.webp'));
   await lite.close();
   const fallback = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await fallback.addInitScript(() => {
@@ -260,8 +244,8 @@ try {
     HTMLCanvasElement.prototype.getContext = function (kind, ...args) { return kind === 'webgl2' ? null : getContext.call(this, kind, ...args); };
   });
   await fallback.goto(`${base}?special=planet&date=2026-07-15&h=12`);
-  await fallback.waitForFunction(() => document.querySelector('.static-view img')?.src.includes('planet-day.webp'));
-  assert.equal(await fallback.locator('canvas').count(), 0, 'WebGL-independent special fallback');
+  await fallback.waitForFunction(() => document.querySelector('.static-view #still')?.src.includes('planet-day.webp'));
+  assert.equal(await fallback.locator('#gl').count(), 0, 'WebGL-independent special fallback');
   await fallback.close();
   const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const photos = [];

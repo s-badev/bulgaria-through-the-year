@@ -5,21 +5,24 @@ const base = `http://127.0.0.1:${process.argv[2] || process.env.QA_PORT || 8080}
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 
 async function staticPhoto(page, label) {
-  const photo = page.locator('.static-view img');
+  const photo = page.locator('.static-view #still');
   await photo.waitFor();
   await page.waitForFunction(() => {
-    const image = document.querySelector('.static-view img');
+    const image = document.querySelector('.static-view #still');
     return image?.complete && image.naturalWidth > 0;
   });
   assert.match(await photo.getAttribute('src'), /^\/scenes\/ndk\/(photos\/|special\/)/, `${label}: scene photograph`);
-  assert(await page.locator('.static-view #fallbackHour').count() === 1, `${label}: usable photographic time controls`);
-  assert(await page.locator('.static-view #fallbackOther').count() === 1, `${label}: six-world entry available`);
-  assert(await page.locator('.static-view .static-world-grid [data-special]').count() === 6, `${label}: all worlds registered`);
-  assert(await page.locator('.static-view #fallbackHelp').count() === 1, `${label}: WebGL error information accessible`);
+  assert(await page.locator('.static-view #hour').isVisible(), `${label}: usable photographic time controls`);
+  assert(await page.locator('.static-view #worlds').count() === 1, `${label}: six-world entry available`);
+  assert(await page.locator('.static-view #worldList [data-special]').count() === 6, `${label}: all worlds registered`);
+  assert(await page.locator('.static-view #reason').isVisible() && await page.locator('.static-view #retry').isVisible(), `${label}: WebGL error information and retry accessible`);
+  assert.equal(await page.locator('#sound:disabled, #shot:disabled, #demo:disabled').count(), 3, `${label}: what photo mode cannot do is disabled`);
   assert.equal(await page.locator('canvas#gl').count(), 0, `${label}: no active canvas`);
   const rect = await photo.boundingBox();
   const size = page.viewportSize();
-  assert.deepEqual(rect, { x: 0, y: 0, width: size.width, height: size.height }, `${label}: photograph fills viewport`);
+  const menu = await page.locator('#menu').boundingBox();
+  assert(rect.x === 0 && rect.y === 0 && rect.width === size.width && rect.y + rect.height >= menu.y, `${label}: photograph fills everything above the menu`);
+  assert(Math.abs(menu.y + menu.height - size.height) < 1, `${label}: the menu ends at the bottom`);
   console.log(`PASS ${label}: photograph visible at ${size.width}x${size.height}`);
 }
 
@@ -31,17 +34,18 @@ try {
     const page = await context.newPage();
     await page.goto(base + '?lite=1&date=2026-11-19&h=14');
     await staticPhoto(page, 'desktop photographic fallback');
-    await page.locator('#fallbackHour').fill('21');
-    assert.equal(await page.locator('#fallbackTime').textContent(), '21:00', 'shared photographic clock follows slider');
-    await page.locator('#fallbackOther').click();
+    await page.locator('#hour').fill('21');
+    assert.equal(await page.locator('#clock').textContent(), '21:00', 'shared photographic clock follows slider');
+    await page.locator('#worlds').click();
     await page.locator('[data-special="planet"]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.querySelector('[data-special="planet"]').disabled);
     await page.locator('[data-special="planet"]').click();
-    assert.equal(await page.locator('#fallbackSceneName').textContent(), 'Планета над София', 'world selector changes scene');
-    await page.locator('#fallbackConditions [data-condition="storm"]').click();
-    assert.equal(await page.locator('#fallbackConditions [data-condition="storm"]').getAttribute('aria-pressed'), 'true', 'planet storm available');
-    await page.locator('#fallbackBack').click();
-    assert.equal(await page.locator('#fallbackSceneName').textContent(), 'София · НДК и Витоша', 'return to original scene');
+    assert.match(await page.locator('#status').textContent(), /Планета над София/, 'world selector changes scene');
+    await page.locator('#conds [data-condition="storm"]').click();
+    assert.equal(await page.locator('#conds [data-condition="storm"]').getAttribute('aria-pressed'), 'true', 'planet storm available');
+    await page.locator('#back').click();
+    assert.equal(await page.locator('#app').getAttribute('data-mode'), 'sofia', 'return to original scene');
+    assert.match(await page.locator('#status').textContent(), /^Фоторежим\. Симулация: есен/, 'the status line names the mode');
     await context.close();
   }
 
@@ -58,14 +62,17 @@ try {
         return original.call(this, kind, ...args);
       };
     });
+    await page.route('**/api.open-meteo.com/**', route => route.fulfill({ json: { current: { weather_code: 3, cloud_cover: 90, temperature_2m: 12, wind_speed_10m: 9 } } }));
     await page.goto(base + '?lite=1');
     await staticPhoto(page, 'lite');
     assert.equal(await page.locator('.static-view').getAttribute('data-reason'), 'lite');
-    assert.equal(await page.locator('#fallbackOther').count(), 1);
-    await page.locator('.static-panel-toggle').tap();
-    assert(await page.locator('.static-panel').isVisible(), 'lite mobile controls open');
-    await page.locator('.static-panel-toggle').tap();
-    assert(!(await page.locator('.static-panel').isVisible()), 'lite mobile controls close');
+    assert.equal(await page.locator('#worlds').count(), 1);
+    await page.waitForFunction(() => /В момента: .+°/.test(document.querySelector('#status').textContent));
+    assert(await page.locator('#credit').isVisible(), 'lite shows the real weather with its credit');
+    await page.locator('#hide').tap();
+    assert(!(await page.locator('#menu').isVisible()), 'lite menu hides');
+    await page.locator('#show').tap();
+    assert(await page.locator('#menu').isVisible(), 'lite menu returns');
     assert.equal(await page.evaluate(() => window.webglAttempts), 0, 'lite never requests WebGL2');
     assert(!requests.some(path => /scene\.json|masks-|geo\.png|clouds-|\/main-[^/]+\.js/.test(path)), 'lite skips scene data and renderer bundle');
     await context.close();
@@ -84,8 +91,7 @@ try {
     await staticPhoto(page, 'WebGL2 unavailable');
     assert.equal(await page.locator('.static-view').getAttribute('data-reason'), 'webgl-unavailable');
     await page.evaluate(() => sessionStorage.setItem('qa-context-restored', '1'));
-    await page.locator('#fallbackHelp').tap();
-    await page.getByRole('button', { name: 'Опитай интерактивния режим' }).tap();
+    await page.locator('#retry').tap();
     await page.waitForFunction(() => window.__app?.clock.frame > 3);
     assert.equal(await page.locator('.static-view').count(), 0, 'explicit retry returns to WebGL when the context becomes available');
     await context.close();
@@ -128,9 +134,9 @@ try {
     await staticPhoto(page, 'shader compilation failure');
     assert.equal(await page.locator('.static-view').getAttribute('data-reason'), 'shader-compile');
     assert(logs.some(line => line.includes('shader-compile') && line.includes('QA_SHADER_SYNTAX_ERROR')), JSON.stringify(logs));
-    await page.locator('#fallbackHelp').click();
-    assert.match(await page.locator('.static-detail').textContent(), /шейдър/);
-    assert.doesNotMatch(await page.locator('.static-detail').textContent(), /QA_SHADER_SYNTAX_ERROR/);
+    await page.locator('#reason').click();
+    assert.match(await page.locator('#reasonText').textContent(), /шейдър/);
+    assert.doesNotMatch(await page.locator('#reasonText').textContent(), /QA_SHADER_SYNTAX_ERROR/);
     await context.close();
   }
 
@@ -183,11 +189,11 @@ try {
     await page.goto(base + '?qa=1&still=1&reduce=1&date=2026-04-22&h=12');
     await page.waitForFunction(() => window.__app?.clock.frame > 3);
     assert.equal(await page.locator('.static-view').count(), 0, 'interactive scene stays interactive');
-    assert(await page.locator('#mobileOpen').isVisible(), 'mobile controls remain available');
-    await page.locator('#mobileOpen').click();
-    assert(await page.locator('#panel').isVisible(), 'mobile controls still open');
-    await page.locator('#mobileDone').click();
-    assert(!(await page.locator('#panel').isVisible()), 'mobile controls still close');
+    assert(await page.locator('#menu').isVisible(), 'mobile controls remain available');
+    await page.locator('#more').click();
+    assert(await page.locator('#rowMore').isVisible(), '„Още“ opens');
+    await page.locator('#more').click();
+    assert(!(await page.locator('#rowMore').isVisible()), '„Още“ closes');
     console.log(`PASS interactive mobile ${width}x${height}`);
     if (width === 390) {
       await page.evaluate(() => {
@@ -200,7 +206,7 @@ try {
       });
       await staticPhoto(page, 'WebGL context lost');
       assert.equal(await page.locator('.static-view').getAttribute('data-reason'), 'context-lost');
-      assert.equal(await page.locator('#fallbackTime').textContent(), '14:15');
+      assert.equal(await page.locator('#clock').textContent(), '14:15');
       assert.equal(await page.evaluate(() => window.savedClock.running), false, 'render loop stops after context loss');
     }
     await context.close();

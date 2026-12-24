@@ -1,9 +1,11 @@
+// The first-visit hint and the ‹ › marks used to lie on the photograph. The approved design removed them:
+// nothing may cover the picture, but dragging, both edges and the double tap must work without any hint.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
-const output = 'docs/screenshots/mobile-pan-hint';
+const output = process.env.QA_SCREENSHOT_DIR || 'tests/qa-out/mobile-pan-hint';
 fs.mkdirSync(output, { recursive: true });
 const base = `http://127.0.0.1:${process.argv[2] || process.env.QA_PORT || 8080}/?qa=1&still=1&reduce=1&date=2026-04-22&h=12&w=clear`;
 const sizes = [[360, 640], [390, 844], [412, 915], [360, 500], [390, 700], [844, 390]];
@@ -20,15 +22,20 @@ async function drag(cdp, from, to, y) {
   await new Promise(resolve => setTimeout(resolve, 50));
 }
 async function tap(cdp, x, y) { await touch(cdp, 'touchStart', x, y); await new Promise(resolve => setTimeout(resolve, 60)); await touch(cdp, 'touchEnd'); }
-async function state(page) {
-  return page.evaluate(() => ({
-    hint: document.querySelector('.mobile-pan-hint').classList.contains('is-visible'),
-    left: document.querySelector('.mobile-pan-edge-left').classList.contains('is-visible'),
-    right: document.querySelector('.mobile-pan-edge-right').classList.contains('is-visible'),
-    pan: window.__app.comp.panX, available: window.__app.comp.coverWidth < .999,
-  }));
+const pan = page => page.evaluate(() => window.__app.comp.panX);
+/** What the finger meets above the menu: only the canvas. Decorations with pointer-events:none are looked for separately. */
+async function clean(page, name) {
+  const found = await page.evaluate(() => {
+    const top = document.querySelector('#menu').getBoundingClientRect().top;
+    const over = [...document.querySelectorAll('#app *')].filter(node => {
+      if (node.closest('#menu') || ['stage', 'gl', 'fade', 'mirror'].includes(node.id) || !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top < top;
+    });
+    return over.map(node => node.id || node.className || node.tagName);
+  });
+  assert.deepEqual(found, [], `${name}: nothing lies on the photograph`);
 }
-function overlap(a, b) { return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }
 
 try {
   for (const [width, height] of sizes) {
@@ -47,92 +54,55 @@ try {
       document.body.append(bar);
       visualViewport.dispatchEvent(new Event('resize'));
     });
-    const first = await state(page);
-    if (!first.available) {
-      assert(!first.hint && !first.left && !first.right, `${name}: no indicators without horizontal crop`);
+    await page.locator('.loading').waitFor({ state: 'detached' });
+    await clean(page, `${name} first visit`);
+    const first = await pan(page), available = await page.evaluate(() => window.__app.comp.coverWidth < .999);
+    const y = Math.round(height * .2), start = Math.round(width * .15), end = Math.round(width * .85);
+    await drag(cdp, end, start, y);
+    if (!available) {
+      assert.equal(await page.evaluate(() => window.__app.comp.coverWidth >= .999), true);
+      await clean(page, name);
       await shot(page, `${name}-center`);
       await context.close();
-      console.log(`PASS ${name}: no horizontal pan indicators`);
+      console.log(`PASS ${name}: whole width visible, nothing to pan`);
       continue;
     }
-    assert(first.hint && first.left && first.right, `${name}: hint and both directions on first visit`);
-    const hint = page.locator('.mobile-pan-hint');
-    assert.equal((await hint.textContent()).replace(/\s+/g, ' ').trim(), '←→Плъзни наляво или надясно, за да разгледаш София');
-    assert.equal(await hint.locator('svg').count(), 1, 'hand icon');
-    const geometry = await page.evaluate(() => {
-      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-      const h = document.querySelector('.mobile-pan-hint');
-      const r = h.getBoundingClientRect();
-      return { hint: r.toJSON(), title: rect('.title'), more: rect('#moreBtn'), controls: rect('#mobileOpen'), hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id, pointer: getComputedStyle(h).pointerEvents, transition: getComputedStyle(h).transitionDuration };
-    });
-    assert(!overlap(geometry.hint, geometry.title) && !overlap(geometry.hint, geometry.more) && !overlap(geometry.hint, geometry.controls), `${name}: unobstructed controls`);
-    assert.equal(geometry.hit, 'gl', `${name}: hint does not intercept touch`);
-    assert.equal(geometry.pointer, 'none');
-    assert.equal(geometry.transition, '0s', 'reduced motion has no hint animation');
-    await shot(page, `${name}-first-visit`);
-
-    const y = Math.round(height * .48), start = Math.round(width * .15), end = Math.round(width * .85);
-    await drag(cdp, end, start, y);
-    const afterDrag = await state(page);
-    assert(!afterDrag.hint && afterDrag.pan > first.pan + .05, `${name}: touch drag dismisses hint and pans`);
-    await shot(page, `${name}-hint-dismissed`);
+    assert(await pan(page) > first + .05, `${name}: touch drag pans`);
     for (let i = 0; i < 3; i++) await drag(cdp, end, start, y);
-    const atRight = await state(page);
-    assert(atRight.pan > .999 && atRight.left && !atRight.right, `${name}: right image edge`);
+    assert(await pan(page) > .999, `${name}: right image edge`);
+    await clean(page, `${name} right edge`);
     await shot(page, `${name}-right`);
     for (let i = 0; i < 6; i++) await drag(cdp, start, end, y);
-    const atLeft = await state(page);
-    assert(atLeft.pan < .001 && !atLeft.left && atLeft.right, `${name}: left image edge`);
-    await shot(page, `${name}-left`);
+    assert(await pan(page) < .001, `${name}: left image edge`);
+    await clean(page, `${name} left edge`);
     await tap(cdp, Math.round(width / 2), y);
     await tap(cdp, Math.round(width / 2), y);
     await page.waitForTimeout(120);
-    const centred = await state(page);
-    assert(Math.abs(centred.pan - first.pan) < .002 && centred.left && centred.right, `${name}: double tap recentres`);
+    assert(Math.abs(await pan(page) - first) < .002, `${name}: double tap recentres`);
     await shot(page, `${name}-center`);
-
-    await page.locator('#mobileOpen').click();
-    await page.waitForFunction(() => !document.querySelector('.mobile-pan-edge-left').classList.contains('is-visible'));
-    assert(!(await state(page)).left && !(await state(page)).right, `${name}: panel hides indicators`);
-    await page.locator('#mobileDone').click();
-    await page.locator('#moreBtn').click();
-    await page.waitForFunction(() => !document.querySelector('.mobile-pan-edge-left').classList.contains('is-visible'));
-    assert(!(await state(page)).left && !(await state(page)).right, `${name}: menu hides indicators`);
-    await page.locator('#menuCredits').click();
-    assert(await page.locator('#credits').evaluate(dialog => dialog.open));
-    await page.waitForFunction(() => !document.querySelector('.mobile-pan-edge-left').classList.contains('is-visible'));
-    assert(!(await state(page)).left && !(await state(page)).right, `${name}: dialog hides indicators`);
-    await page.keyboard.press('Escape');
+    for (const id of ['#more', '#worlds']) {
+      await page.locator(id).tap();
+      await clean(page, `${name} ${id} open`);
+      await page.locator(id).tap();
+    }
     await page.reload();
     await ready(page);
-    assert(!(await state(page)).hint, `${name}: hint only once per session`);
+    await page.locator('.loading').waitFor({ state: 'detached' });
+    await clean(page, `${name} second visit`);
     await context.close();
-    console.log(`PASS ${name}: hint, touch dismissal, edges, overlays and session`);
+    console.log(`PASS ${name}: nothing over the photograph, drag, both edges and double tap`);
   }
-  const timeoutContext = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
-  const timeoutPage = await timeoutContext.newPage();
-  await timeoutPage.goto(base);
-  await timeoutPage.waitForFunction(() => document.querySelector('.mobile-pan-hint.is-visible'));
-  await timeoutPage.waitForTimeout(1800);
-  assert((await state(timeoutPage)).hint, 'hint remains briefly readable');
-  await timeoutPage.waitForTimeout(2600);
-  assert(!(await state(timeoutPage)).hint, 'hint automatically disappears after about four seconds');
-  await timeoutPage.locator('#mobileOpen').click();
-  await timeoutPage.locator('#mobileDone').click();
-  await timeoutPage.waitForTimeout(150);
-  assert(!(await state(timeoutPage)).hint, 'closing controls does not repeat the hint');
-  await timeoutContext.close();
-  console.log('PASS hint timeout about four seconds');
 
+  // Blocked storage (in-app browsers, private mode) must not matter.
   const blocked = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
   await blocked.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } }));
   const blockedPage = await blocked.newPage();
   blockedPage.on('pageerror', error => failures.push(`storage blocked: ${error.message}`));
   await blockedPage.goto(base);
   await ready(blockedPage);
-  assert((await state(blockedPage)).hint, 'storage-disabled fallback shows hint');
+  assert(await blockedPage.locator('#menu').isVisible());
   await blocked.close();
-  console.log('PASS blocked sessionStorage fallback');
+  console.log('PASS blocked sessionStorage');
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

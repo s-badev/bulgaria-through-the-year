@@ -24,7 +24,7 @@ for (const n of ['no snow in summer', 'no birds in winter', 'no insects in winte
 let refEmblem = null;
 async function emblemPatch(file, w, h) { // emblem (800,502) in image px -> screen px for a cover-fit 1672x941 image, zoom ~1.035
   const as = w / h, ai = 1672 / 941; let covX = 0, covY = 0, covW = 1, covH = 1;
-  if (as > ai) { covH = ai / as; covY = 0.5 - covH / 2; } else { covW = as / ai; covX = Math.min(Math.max(0.48 - covW / 2, 0), 1 - covW); }
+  if (as > ai) { covH = ai / as; covY = (1 - covH) * 0.4; } else { covW = as / ai; covX = Math.min(Math.max(0.48 - covW / 2, 0), 1 - covW); }
   const u = 0.5 + (800 / 1672 - 0.5) * 1.035, v = 0.5 + (502 / 941 - 0.5) * 1.035, x = (u - covX) / covW * w, y = (v - covY) / covH * h, r = Math.round(26 * w / (1672 * covW));
   const { data } = await sharp(file).extract({ left: Math.max(0, Math.round(x - r)), top: Math.max(0, Math.round(y - r)), width: 2 * r, height: 2 * r }).resize(48, 48, { fit: 'fill' }).greyscale().raw().toBuffer({ resolveWithObject: true });
   return Float32Array.from(data);

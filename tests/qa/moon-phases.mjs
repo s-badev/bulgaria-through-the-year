@@ -5,10 +5,11 @@ import sharp from 'sharp';
 
 const base = `http://127.0.0.1:${process.argv[2] || 8080}/`;
 const out = 'tests/qa-out/moon-phases';
+// Day of July 2026, lit fraction, and an hour when the Moon of that phase is really above Sofia in a dark sky (default 02:00).
 const phases = [
-  ['new', 15, 0], ['waxing-crescent', 18, .11], ['first-quarter', 22, .49],
-  ['waxing-gibbous', 26, .87], ['full', 29, 1], ['waning-gibbous', 4, .83],
-  ['last-quarter', 7, .53], ['waning-crescent', 11, .15],
+  ['new', 15, 0], ['waxing-crescent', 18, .11, 22.5], ['first-quarter', 22, .49, 23],
+  ['waxing-gibbous', 26, .87, 23.9], ['full', 29, 1], ['waning-gibbous', 4, .83],
+  ['last-quarter', 7, .53], ['waning-crescent', 11, .15, 3.25],
 ];
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
@@ -97,8 +98,8 @@ try {
     await page.waitForFunction(() => !!window.__app?.comp?.moonTexture && !!window.__app.scene.photos.night?.tex);
     await page.evaluate(() => { window.__app.clock.stop(); document.querySelector('.loading')?.remove(); });
     let full, crescent, quarter;
-    for (const [name, day, fraction] of phases) {
-      const result = await capture(page, name, day);
+    for (const [name, day, fraction, hour] of phases) {
+      const result = await capture(page, name, day, hour);
       if (name === 'new') assert(result.visibility === 0 && result.sameScene, `new Moon leaves the normal frame pixel identical: ${JSON.stringify(result)}`);
       else assert(Math.abs(result.direct - fraction) < (fraction < .2 ? .065 : .14), `${name}: expected illuminated fraction near ${fraction}, got ${result.direct}`);
       if (fraction > 0 && fraction < .9) {
@@ -115,7 +116,7 @@ try {
     }
     assert(crescent.earthshine > 7 && crescent.earthshine < 35, 'crescent Earthshine is visible and subdued');
     assert(quarter.earthshine < crescent.earthshine * .6, 'quarter Earthshine falls away');
-    const day = await capture(page, 'day', 21, 14);
+    const day = await capture(page, 'day', 21, 18);
     const twilight = await capture(page, 'twilight', 21, 21.25);
     assert(day.contrast > 2 && day.contrast < twilight.contrast && Math.abs(day.earthshine) < 2, 'daylight Moon is subdued and has no visible Earthshine');
     const partly = await capture(page, 'partly-cloudy', 29, 2, .74);

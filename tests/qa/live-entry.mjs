@@ -39,16 +39,25 @@ try {
   assert(Math.abs(corrected - sofiaNow().minute) <= 1, 'clock resynchronises from real wall time');
 
   // A manual season choice opts out of live auto-updates.
-  await page.locator('#mobileOpen').tap();
   await page.locator('[data-s="summer"]').tap();
   const chosen = await page.evaluate(() => [window.__app.state.S.y, window.__app.state.S.m, window.__app.state.S.d]);
   await page.waitForTimeout(1500);
   assert.deepEqual(await page.evaluate(() => [window.__app.state.S.y, window.__app.state.S.m, window.__app.state.S.d]), chosen, 'manual choice stays selected');
-  await page.locator('#mobileOpen').tap();
   await page.locator('#now').tap();
-  await page.waitForFunction(() => !document.querySelector('#now').disabled);
+  await page.waitForFunction(() => !document.querySelector('#now').hasAttribute('aria-busy'));
   const restored = await page.evaluate(() => ({ s: window.__app.state.S, hour: window.__app.state.S.hour }));
   assert.deepEqual([restored.s.y, restored.s.m, restored.s.d], [sofiaNow().y, sofiaNow().m, sofiaNow().d], 'Сега restores live time');
+  assert.match(await page.locator('#status').textContent(), /^В момента: облачно, 11°, вятър\s9\s/, 'the status line shows the real weather');
+  assert(await page.locator('#credit').isVisible(), 'Open-Meteo is credited next to the data');
+  // Coming back online refreshes the time and the weather.
+  const before = requests.length;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.waitForTimeout(400);
+  assert.equal(requests.length, before + 1, 'online event refreshes the weather');
+  // A mistyped address must not stop the live mode.
+  await page.goto(base + '?date=2026-99-99&h=abc&w=hail');
+  await page.waitForFunction(() => window.__app?.clock.frame > 3 && window.__app.state.S.live !== null);
+  assert.match(await page.locator('#status').textContent(), /^В момента/, 'wrong parameters keep the live scene');
   await page.close();
 
   // Deterministic query URLs do not fetch or overwrite a chosen scene.
