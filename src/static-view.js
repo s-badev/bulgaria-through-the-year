@@ -1,7 +1,10 @@
 import './static-view.css';
-import { SPECIAL_BASE, VISIBLE_SPECIAL_SCENES, specialScene } from './special/registry.js';
+import { SPECIAL_BASE, specialScene } from './special/registry.js';
 import { State } from './engine/state.js';
-import { formatClock } from './engine/sun.js';
+import { snowAllowed } from './engine/blend.js';
+import { applyMoment, parseMoment } from './engine/url-params.js';
+import { fetchNow } from './weather/now.js';
+import { createMenu, createMirror, describeWeather, fitStage, press, trackVisibleViewport, SEASON_NAMES, WEATHER_NAMES } from './ui/menu.js';
 import { solarMix } from './special/lighting.js';
 import { plateWeights } from './special/plates.js';
 import { SpecialMoon } from './special/moon.js';
@@ -22,30 +25,49 @@ const reasons = {
   'runtime-error': 'Възникна грешка по време на интерактивното показване.',
 };
 
-export function showStaticView(lite = false, volcano = new URLSearchParams(location.search).get('volcano') === '1', requestedSpecial = new URLSearchParams(location.search).get('special'), reason = 'initialization-error', snapshot) {
+const MASTER = '/scenes/ndk/photos/master.webp';
+const SOFIA = { lat: 42.6977, lon: 23.3219, timeZone: 'Europe/Sofia' };
+// Short names for the status line; the full sentence is behind "Причина".
+const MODES = { lite: 'Фоторежим', 'webgl-unavailable': 'Без WebGL2', 'context-create': 'Без WebGL2', 'context-lost': 'Графиката прекъсна' };
+
+/** A photographic (non-WebGL) version of the site with the same menu. `snapshot` is the state of the interactive view it replaces. */
+export function showStaticView({ volcano, special: requestedSpecial, reason = 'initialization-error', snapshot, live } = {}) {
   const app = document.querySelector('#app');
-  if (!app || app.querySelector('.static-view')) return;
-  document.body.classList.remove('photo', 'special-active', 'special-picker-open');
-  const view = document.createElement('main');
-  view.className = 'static-view';
-  view.dataset.reason = lite ? 'lite' : reason;
+  if (!app || app.classList.contains('static-view')) return;
+  const query = new URLSearchParams(location.search), moment = parseMoment(location.search);
+  volcano ??= query.get('volcano') === '1';
+  requestedSpecial ??= query.get('special');
+  live ??= !query.has('qa') && !Object.keys(moment).length;
+  document.body.classList.toggle('photo', !snapshot && query.get('ui') === '0');
+  app.className = 'static-view';
+  app.dataset.reason = reason;
+  const view = document.createElement('div');
+  view.id = 'stage';
   const photo = document.createElement('img');
-  photo.src = '/scenes/ndk/photos/master.webp';
-  photo.alt = 'София · НДК и Витоша';
+  photo.id = 'still';
+  photo.alt = 'НДК и Витоша';
   photo.decoding = 'async';
   view.append(photo);
   const moon = new SpecialMoon();
-  let pan = 0.5, drag = null;
+  let pan = 0.5, drag = null, frame = null, reflect = null;
+  function drawMirror() {
+    if (!reflect || !frame || !photo.complete || !photo.naturalWidth) return;
+    const [left, top, width, height, w, h] = frame;
+    reflect(w, h, ctx => ctx.drawImage(photo, left, top, width, height));
+  }
   function position() {
     photo.style.objectPosition = `${pan * 100}% center`;
     const w = view.clientWidth, h = view.clientHeight, imageW = Math.max(w, h * 1672 / 941), imageH = imageW * 941 / 1672;
     const left = -(imageW - w) * pan, top = -(imageH - h) / 2;
+    frame = [left, top, imageW, imageH, w, h];
     moon.layout(left, top, imageW, imageH);
     const art = view.querySelector('.static-volcano-art svg');
     if (art) Object.assign(art.style, { width: `${imageW}px`, height: `${imageH}px`, left: `${left}px`, top: `${top}px` });
+    drawMirror();
   }
   view.addEventListener('pointerdown', event => {
-    if (event.target !== photo || !event.isPrimary || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
+    if (event.target !== photo || !event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
     drag = { id: event.pointerId, x: event.clientX };
     view.setPointerCapture(event.pointerId);
   });
@@ -79,65 +101,36 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
   const timeState = new State({ lat: 42.6977, lon: 23.3219 });
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   timeState.setNow();
-  const query = new URLSearchParams(location.search);
-  if (query.get('date')) {
-    const parts = query.get('date').split('-').map(Number);
-    if (parts.length === 3 && parts.every(Number.isFinite)) timeState.setDate(parts[0], parts[1] - 1, parts[2]);
-  }
-  if (query.has('h') && Number.isFinite(+query.get('h'))) timeState.setHour(+query.get('h'));
-  if (query.has('w')) timeState.setWeather(query.get('w'));
-  if (snapshot) {
+  applyMoment(timeState, moment);
+  if (snapshot && !live) {
     timeState.setDate(snapshot.y, snapshot.m, snapshot.d);
     timeState.setHour(snapshot.hour);
     timeState.setWeather(snapshot.weather);
   }
   timeState.settle();
-  const weatherPresets = [['clear', 'Ясно'], ['cloudy', 'Облачно'], ['fog', 'Мъгла'], ['rain', 'Дъжд'], ['storm', 'Буря'], ['snow', 'Сняг']];
-  const seasons = [['spring', 'Пролет'], ['summer', 'Лято'], ['autumn', 'Есен'], ['winter', 'Зима']];
-  const markupButtons = (items, attribute) => items.map(item =>
-    '<button type="button" data-' + attribute + '="' + item[0] + '">' + item[1] + '</button>'
-  ).join('');
-  const panel = document.createElement('section');
-  panel.className = 'static-panel';
-  panel.setAttribute('aria-label', 'Управление на фотографския режим');
-  panel.innerHTML =
-    '<div class="static-control-side">' +
-      '<div class="static-panel-heading"><strong id="fallbackSceneName">София · НДК и Витоша</strong><span class="static-photo-label">Фоторежим</span></div>' +
-      '<div class="static-time-row"><span class="static-lab">ЧАС</span><button type="button" id="fallbackPlay" class="static-btn">▶</button><strong id="fallbackTime">12:00</strong><input id="fallbackHour" type="range" min="0" max="23.99" step="0.01" aria-label="Час от денонощието"></div>' +
-      '<div class="static-normal-options"><div class="static-option-row"><span class="static-lab">СЕЗОН</span><div class="static-buttons" id="fallbackSeasons">' + markupButtons(seasons, 'season') + '</div><button type="button" id="fallbackOther" class="static-btn">Другата София</button></div>' +
-      '<div class="static-option-row"><span class="static-lab">ВРЕМЕ</span><div class="static-buttons" id="fallbackWeather">' + markupButtons(weatherPresets, 'weather') + '</div></div></div>' +
-      '<div class="static-special-options" hidden><span class="static-lab">АТМОСФЕРА</span><div class="static-buttons" id="fallbackConditions"></div></div>' +
-    '</div>' +
-    '<div class="static-world-side" hidden><div class="static-world-heading"><strong>Другата София</strong><button id="fallbackBack" class="static-btn" type="button">Обратно към София</button><button id="fallbackWorldClose" class="static-btn" type="button">Затвори</button></div>' +
-      '<div class="static-world-grid">' + VISIBLE_SPECIAL_SCENES.map(scene =>
-        '<button type="button" data-special="' + scene.id + '" disabled>' + scene.name + '</button>'
-      ).join('') + '</div><div id="fallbackStatus" class="static-sr" role="status" aria-live="polite"></div>' +
-    '</div>';
-  const top = document.createElement('div');
-  top.className = 'static-top';
-  top.innerHTML = '<strong>София · НДК</strong><span>Фоторежим без WebGL</span><button id="fallbackHelp" class="static-btn" type="button">Причина</button>';
-  const detail = document.createElement('div');
-  detail.className = 'static-detail';
-  detail.hidden = true;
-  detail.textContent = reasons[view.dataset.reason] ?? reasons['initialization-error'];
-  const retry = document.createElement('button');
-  retry.type = 'button'; retry.className = 'static-btn'; retry.textContent = 'Опитай интерактивния режим';
-  retry.addEventListener('click', () => { const next = new URL(location.href); next.searchParams.delete('lite'); location.assign(next.href); });
-  detail.append(document.createElement('hr'), retry);
-  const panelToggle = document.createElement('button');
-  panelToggle.className = 'static-panel-toggle';
-  panelToggle.type = 'button';
-  panelToggle.textContent = 'Контроли';
-  panelToggle.setAttribute('aria-expanded', 'false');
-  view.append(top, detail, panel, panelToggle);
-  const $ = selector => panel.querySelector(selector);
-  const btns = selector => [...panel.querySelectorAll(selector)];
-  const status = $('#fallbackStatus');
-  const photoName = $('#fallbackSceneName');
-  const worlds = $('.static-world-side');
-  let active = null, condition = null, playing = false, manifestData = null;
-  let currentSrc = photo.getAttribute('src'), pendingSrc = null, imageRequest = 0, photoWorld = null;
-  let manifestPromise, lastFrame, raf, pendingPanelOpen;
+
+  app.replaceChildren(view);
+  const menu = createMenu(app, {
+    onEscape() {
+      if (reasonText.hidden) return false;
+      showReason(false); menu.focus($('#reason'));
+      return true;
+    },
+  }), { $, $$ } = menu;
+  // The renderer is what these need.
+  $('.sliders').hidden = true; $('#more').hidden = true; $('.volw').hidden = true;
+  for (const id of ['#sound', '#shot', '#demo']) { $(id).disabled = true; $(id).title = 'Няма го във фоторежим'; }
+  const help = document.createElement('div');
+  help.className = 'g help';
+  help.innerHTML = '<button class="b" id="reason" type="button" aria-expanded="false" aria-controls="reasonText">Причина</button><button class="b" id="retry" type="button">Пусни анимацията</button>';
+  const reasonText = document.createElement('p');
+  reasonText.id = 'reasonText'; reasonText.hidden = true;
+  reasonText.textContent = reasons[reason] ?? reasons['initialization-error'];
+  menu.menu.append(reasonText);
+  const showReason = on => { reasonText.hidden = !on; $('#reason').setAttribute('aria-expanded', String(on)); };
+  let active = null, condition = null, playing = false, manifestData = null, info = null, weatherRequest = 0;
+  let currentSrc = null, pendingSrc = null, imageRequest = 0, photoWorld = null;
+  let manifestPromise, lastFrame, raf, note = '';
   const failedPhotos = new Set();
 
   function srcFor(asset, key) {
@@ -152,11 +145,12 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
       .then(response => { if (!response.ok) throw new Error('manifest ' + response.status); return response.json(); })
       .then(data => {
         manifestData = data;
-        btns('[data-special]').forEach(button => { button.disabled = !data.scenes?.[button.dataset.special]; });
+        menu.setWorlds(data);
         return data;
       }).catch(error => {
         reportSceneError(error, 'special-manifest', true, 'scene-resource');
-        status.textContent = 'Снимките на другите светове не са достъпни.';
+        note = 'Снимките на другите светове не са достъпни.';
+        sync();
         return { scenes: {} };
       });
     return manifestPromise;
@@ -168,7 +162,7 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
       const key = [...weights.keys()].sort((a, b) => weights.get(b) - weights.get(a))[0];
       return srcFor(asset, key);
     }
-    const mix = solarMix(timeState.sun), season = timeState.seasonName, w = timeState.S.weather;
+    const mix = solarMix(timeState.sun), season = timeState.seasonName, w = timeState.effectiveWeather;
     let key;
     if (mix.night > .6) key = season === 'winter' ? 'winter-night' : ['rain', 'storm'].includes(w) ? 'rain-night' : 'night';
     else if (mix.twilight > .65) key = 'dawn-golden';
@@ -193,12 +187,14 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
       photoWorld = world;
       pendingSrc = null;
       updateMoon();
+      photo.decode().then(drawMirror, () => {});
     };
     next.onerror = () => {
       if (token !== imageRequest) return;
       pendingSrc = null;
       failedPhotos.add(nextSrc);
       reportSceneError(new Error(`Could not load ${new URL(nextSrc, location.href).pathname}`), 'static-photo', true, 'scene-resource');
+      if (!currentSrc) swapPhotograph(MASTER);
     };
     next.src = nextSrc;
   }
@@ -209,101 +205,89 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
     const isDay = /-(day|overcast)\./.test(currentSrc);
     moon.update(timeState.sun, { condition, intensity: .65 }, timeState.S.hour, reduced.matches, isDay ? 0 : 1);
   }
+  function statusText() {
+    if (note) return note;
+    const mode = MODES[reason] ?? 'Фоторежим';
+    if (active) return `${mode}. Другата София: ${specialScene(active).name}`;
+    if (!live) return `${mode}. Симулация: ${SEASON_NAMES[timeState.seasonName]}, ${WEATHER_NAMES[timeState.effectiveWeather]}`;
+    return info?.ok ? `${mode}. В момента: ${describeWeather(info)}` : info ? 'Няма връзка с Open-Meteo. Часът е реален, времето не е.' : `${mode}. Проверявам времето в София`;
+  }
   function sync() {
     timeState.settle();
-    $('#fallbackTime').textContent = formatClock(timeState.S.hour);
-    $('#fallbackHour').value = timeState.S.hour;
-    $('#fallbackPlay').textContent = playing ? 'Ⅱ' : '▶';
-    $('#fallbackPlay').setAttribute('aria-label', playing ? 'Пауза' : 'Пусни');
-    $('#fallbackPlay').setAttribute('aria-pressed', String(playing));
-    btns('[data-season]').forEach(button => button.setAttribute('aria-pressed', String(timeState.seasonName === button.dataset.season)));
-    btns('[data-weather]').forEach(button => button.setAttribute('aria-pressed', String(timeState.S.weather === button.dataset.weather)));
-    btns('[data-condition]').forEach(button => button.setAttribute('aria-pressed', String(condition === button.dataset.condition)));
-    btns('[data-special]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.special === active)));
-    photoName.textContent = active ? specialScene(active).name : 'София · НДК и Витоша';
-    view.classList.toggle('has-world', !!active);
+    menu.drawMoment(timeState, live && !info?.ok ? null : timeState.effectiveWeather);
+    menu.setCondition(condition);
+    menu.setStatus(statusText());
+    menu.setReal(live && !!info?.ok && !active && !note);
+    press($('#now'), live && !active);
     swapPhotograph(photoForCurrentState());
     updateMoon();
   }
-  function selectWorld(id) {
-    const scene = specialScene(id);
-    if (!scene || !manifestData?.scenes?.[id]) return;
+  async function refreshWeather() {
+    if (!live) return;
+    const request = ++weatherRequest, result = await fetchNow(SOFIA);
+    if (!live || request !== weatherRequest) return;
+    info = result;
+    if (!playing) timeState.setNow();
+    if (result.ok) timeState.setLive(result);
+    sync();
+  }
+  const manual = () => { live = false; info = null; note = ''; weatherRequest++; };
+  function setPlaying(on) {
+    playing = on;
+    timeState.set('playing', on);
+    cancelAnimationFrame(raf);
+    if (on) { lastFrame = performance.now(); raf = requestAnimationFrame(step); }
+  }
+  /** Sofia or, with an id, one of the other worlds. Help stays in the row that is visible. */
+  function showWorld(id) {
     active = id;
-    condition = scene.defaultCondition;
-    const container = $('#fallbackConditions');
-    container.replaceChildren();
-    for (const [value, label] of scene.conditions) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.condition = value;
-      button.textContent = label;
-      container.append(button);
-    }
-    $('.static-special-options').hidden = false;
-    $('.static-normal-options').hidden = true;
-    worlds.hidden = false;
-    $('#fallbackWorldClose').hidden = true;
-    $('#fallbackBack').hidden = false;
-    setPanelOpen(true);
-    status.textContent = '';
+    condition = id ? specialScene(id).defaultCondition : null;
+    note = '';
+    menu.setWorld(id, condition, value => { condition = value; sync(); });
+    (id ? $('#rowConds') : $('.end')).append(help);
     sync();
   }
-  function normalMode() {
-    active = null;
-    condition = null;
-    $('.static-special-options').hidden = true;
-    $('.static-normal-options').hidden = false;
-    worlds.hidden = true;
-    panelToggle.textContent = panel.classList.contains('is-open') ? 'Готово' : 'Контроли';
-    sync();
+  function selectWorld(id) {
+    if (specialScene(id) && manifestData?.scenes?.[id]) showWorld(id);
   }
-  btns('[data-season]').forEach(button => button.addEventListener('click', () => { timeState.setSeason(button.dataset.season); sync(); }));
-  btns('[data-weather]').forEach(button => button.addEventListener('click', () => { timeState.setWeather(button.dataset.weather); sync(); }));
-  $('#fallbackHour').addEventListener('input', event => { timeState.setHour(+event.target.value); sync(); });
-  $('#fallbackPlay').addEventListener('click', () => {
-    playing = !playing;
-    if (playing) { lastFrame = performance.now(); raf = requestAnimationFrame(frame); }
-    else cancelAnimationFrame(raf);
+  for (const button of $$('[data-s]')) button.addEventListener('click', () => {
+    manual(); timeState.setSeason(button.dataset.s);
+    if (timeState.S.weather === 'snow' && !snowAllowed(timeState.doy)) timeState.setWeather('rain');
     sync();
   });
-  $('#fallbackOther').addEventListener('click', () => {
-    worlds.hidden = !worlds.hidden;
-    $('#fallbackWorldClose').hidden = false;
-    $('#fallbackBack').hidden = true;
-    if (!worlds.hidden) void loadManifest();
+  for (const button of $$('[data-w]')) button.addEventListener('click', () => { manual(); timeState.setWeather(button.dataset.w); sync(); });
+  menu.onSnowDisabled = text => { note = text; sync(); note = ''; };
+  $('#hour').addEventListener('input', event => { manual(); timeState.setHour(Math.min(+event.target.value, 23.999)); sync(); });
+  $('#play').addEventListener('click', () => { manual(); setPlaying(!playing); sync(); });
+  $('#now').addEventListener('click', async () => {
+    setPlaying(false); live = true; info = null; note = '';
+    timeState.setNow(); sync();
+    $('#now').setAttribute('aria-busy', 'true');
+    await refreshWeather();
+    $('#now').removeAttribute('aria-busy');
   });
-  $('#fallbackBack').addEventListener('click', normalMode);
-  $('#fallbackWorldClose').addEventListener('click', () => { if (!active) worlds.hidden = true; });
-  panel.addEventListener('click', event => {
-    const specialButton = event.target.closest('[data-special]');
-    if (specialButton) selectWorld(specialButton.dataset.special);
-    const atmosphere = event.target.closest('[data-condition]');
-    if (atmosphere) { condition = atmosphere.dataset.condition; sync(); }
-  });
-  function setPanelOpen(isOpen) {
-    clearTimeout(pendingPanelOpen);
-    if (!view.isConnected) return;
-    panel.classList.toggle('is-open', isOpen);
-    panelToggle.textContent = isOpen ? 'Готово' : 'Контроли';
-    panelToggle.setAttribute('aria-expanded', String(isOpen));
-  }
-  panelToggle.addEventListener('click', () => setPanelOpen(!panel.classList.contains('is-open')));
-  // As with the interactive sheet, opening must work immediately after a touch pan.
-  panelToggle.addEventListener('pointerup', event => {
-    if (event.pointerType === 'touch' && event.isPrimary && !panel.classList.contains('is-open')) pendingPanelOpen = setTimeout(() => setPanelOpen(true), 0);
-  });
-  top.querySelector('#fallbackHelp').addEventListener('click', () => { detail.hidden = !detail.hidden; });
-  view.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !detail.hidden) detail.hidden = true;
-  });
-  app.replaceChildren(view);
+  $('#worlds').addEventListener('click', () => void loadManifest());
+  for (const button of $$('[data-special]')) button.addEventListener('click', () => selectWorld(button.dataset.special));
+  $('#back').addEventListener('click', () => { if (active) showWorld(null); else { menu.setRow('worlds', false); menu.focus($('#worlds')); } });
+  help.querySelector('#reason').addEventListener('click', () => showReason(reasonText.hidden));
+  help.querySelector('#retry').addEventListener('click', () => { const next = new URL(location.href); next.searchParams.delete('lite'); location.assign(next.href); });
+
+  showWorld(null);
+  trackVisibleViewport();
+  fitStage(menu);
+  reflect = createMirror(view);
+  photo.addEventListener('load', drawMirror);
   position();
-  new ResizeObserver(position).observe(view);
-  if (requestedSpecial) void loadManifest().then(() => {
-    if (requestedSpecial && manifestData?.scenes?.[requestedSpecial]) selectWorld(requestedSpecial);
-  });
-  sync();
-  const frame = now => {
+  const sizes = new ResizeObserver(position);
+  sizes.observe(view); sizes.observe($('#mirror'));
+  if (requestedSpecial) void loadManifest().then(() => selectWorld(requestedSpecial));
+  void refreshWeather();
+  const realTime = () => { if (document.hidden || !live) return; if (!playing) timeState.setNow(); sync(); void refreshWeather(); };
+  document.addEventListener('visibilitychange', realTime);
+  addEventListener('online', realTime);
+  setInterval(() => { if (live && !playing && !document.hidden) { timeState.setNow(); sync(); } }, 1000);
+  setInterval(realTime, 10 * 60 * 1000);
+  function step(now) {
     if (!view.isConnected || !playing) return;
     const dt = Math.min((now - lastFrame) / 1000, .2);
     lastFrame = now;
@@ -311,6 +295,6 @@ export function showStaticView(lite = false, volcano = new URLSearchParams(locat
     timeState.setHour(previousHour + dt * 24 / 60);
     if (timeState.S.hour < previousHour) timeState.setDate(timeState.S.y, timeState.S.m, timeState.S.d + 1);
     sync();
-    raf = requestAnimationFrame(frame);
-  };
+    raf = requestAnimationFrame(step);
+  }
 }

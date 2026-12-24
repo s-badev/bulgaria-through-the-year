@@ -19,6 +19,7 @@ export class SpecialScenes {
     this.id = null;
     this.exiting = false;
     this.sequence = 0;
+    this.revealAt = 0;
     this.layers = [];
     this.inactiveWaiters = [];
     this.manifest = null;

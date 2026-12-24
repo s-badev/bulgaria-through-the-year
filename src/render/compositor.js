@@ -25,7 +25,7 @@ export class Compositor {
     this.panEnabled = false; this.panX = null; this.coverWidth = 1; this.focusX = 0.5;
     this.blend = null; this.trafficLayer = null; this.trafficRenders = 0;
     this.moonTexture = null;
-    this.moonRequested = false;
+    this.moonRequested = false; this.needed = new Set();
   }
   loadMoon() {
     this.moonRequested = true;
@@ -48,7 +48,7 @@ export class Compositor {
     for (const id of want) { const p = s.photos[id]; if (!p) continue; p.lastUsed = now; if (p.state === 'idle') loadPhoto(this.gl, s, id); }
     // keep GPU memory bounded: drop the least recently used photos beyond the budget
     const ready = Object.values(s.photos).filter(p => p.state === 'ready');
-    if (ready.length > this.maxPhotos) { ready.sort((a, b) => a.lastUsed - b.lastUsed); for (const p of ready.slice(0, ready.length - this.maxPhotos)) if (!want.has(p.id)) disposePhoto(this.gl, s, p.id); }
+    if (ready.length > this.maxPhotos) { ready.sort((a, b) => a.lastUsed - b.lastUsed); for (const p of ready.slice(0, ready.length - this.maxPhotos)) if (!want.has(p.id) && !this.needed.has(p.id)) disposePhoto(this.gl, s, p.id); }
     const has = {}; for (const id of Object.keys(s.photos)) has[id] = photoReady(s, id);
     for (const id of ['night', 'winter-night', 'rain-night', 'fog', 'dawn-golden', 'dawn-bluehour', 'evening-golden', 'evening-bluehour', 'spring']) if (!(id in has)) has[id] = false;
     return has;
@@ -64,6 +64,7 @@ export class Compositor {
     else if (alt < 14 && env.cloud < 0.7) { const d = sun.hourAngle < 0 ? 'dawn' : 'evening'; if (alt < 12) want.add(d + '-golden'); if (alt < 1) want.add(d + '-bluehour'); }
     if (alt < -5 && season.autumn > 0.5 && env.rain > 0.3) want.add('rain-night');
     if (alt > -3 && season.autumn > 0.5 && env.fog > 0.5) want.add('fog');
+    this.needed = want; // the budget must not drop what the next frame is waiting for
     const out = [];
     for (const id of want) {
       const p = s.photos[id]; if (!p) continue;

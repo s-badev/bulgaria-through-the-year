@@ -2,8 +2,8 @@
 // the strict asphalt mask, the lanes with direction arrows, hide segments, spawn and despawn points, the signal and the live cars.
 export function install({ scene, comp, life, clock }) {
   const cv = document.createElement('canvas');
-  Object.assign(cv.style, { position: 'fixed', inset: 0, width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: 30, display: 'none' });
-  document.body.append(cv); const g = cv.getContext('2d'); let on = false, maskCanvas = null, maskSet = '';
+  Object.assign(cv.style, { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 2, display: 'none' });
+  document.querySelector('#stage').append(cv); const g = cv.getContext('2d'); let on = false, maskCanvas = null, maskSet = '';
   const [W, H] = scene.size;
   const toScreen = (x, y) => { const v = comp.view, u = 0.5 + (x / W - 0.5) * v.zoom, w = 0.5 + (y / H - 0.5) * v.zoom; return [(u - v.cov[0]) / v.cov[2] * cv.width, (w - v.cov[1]) / v.cov[3] * cv.height]; };
   function mask(set) {
@@ -14,7 +14,7 @@ export function install({ scene, comp, life, clock }) {
   }
   function draw() {
     if (!on) return;
-    cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; g.clearRect(0, 0, cv.width, cv.height);
+    cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; g.clearRect(0, 0, cv.width, cv.height);
     const T = life.traffic; if (!T) return;
     const [x0, y0] = toScreen(0, 0), [x1, y1] = toScreen(W, H); g.imageSmoothingEnabled = false; g.drawImage(mask(T.setName), x0, y0, x1 - x0, y1 - y0);
     const k = (x1 - x0) / W;

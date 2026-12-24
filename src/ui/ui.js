@@ -1,161 +1,124 @@
-// Interface (Bulgarian): time, season, weather, wind, fog, sound, "Сега", "Без проблясвания", photo mode, demo.
-import './ui.css';
-import { installMobileSheet } from './mobile-sheet.js';
-import { installMobileClock } from './mobile-clock.js';
-import { installSpecialUI } from '../special/ui.js';
-import { formatClock } from '../engine/sun.js';
+// Interface of the interactive site: connects the menu to the state, the demo, the sound and the other worlds.
+import { createMenu, describeWeather, fillTrack, press, SEASON_NAMES, WEATHER_NAMES } from './menu.js';
 import { snowAllowed } from '../engine/blend.js';
+import { specialScene } from '../special/registry.js';
 
-const MONTHS = ['януари', 'февруари', 'март', 'април', 'май', 'юни', 'юли', 'август', 'септември', 'октомври', 'ноември', 'декември'];
-const SEASONS = [['spring', 'Пролет'], ['summer', 'Лято'], ['autumn', 'Есен'], ['winter', 'Зима']];
-const WEATHERS = [['clear', 'Ясно'], ['cloudy', 'Облачно'], ['fog', 'Мъгла'], ['rain', 'Дъжд'], ['storm', 'Буря'], ['snow', 'Сняг']];
-const ICON = {
-  panel: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="9" width="12" height="5" rx="1.5"/><path d="M5 5.5 8 2.5l3 3"/></svg>',
-  play: '<path d="M4 2.5v11l9-5.5z"/>', pause: '<path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/>',
-  flash: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>',
-  sound: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6h2.5l3.5-3v10L5 10H2.5z"/><path class="wave" d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8" opacity=".35"/></svg>',
-  camera: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="2"/><circle cx="8" cy="9" r="2.6"/><path d="M5.5 4.5 6.5 2.5h3l1 2"/></svg>',
-};
-const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const INTRO = `<div class="intro gone" id="intro" role="dialog" aria-labelledby="introTitle" aria-describedby="introText">
+  <h2 id="introTitle">Жива снимка на София</h2>
+  <p id="introText">НДК, Южният парк и Витоша през денонощието, сезоните и времето. Можеш да пуснеш демото от бутона „Демо“. Плъзни часа, смени сезона, пусни мъгла, буря или сняг, или натисни „Сега“ за реалното време в София.</p>
+  <div class="g"><button class="b" id="introSound" type="button">Демо със звук</button><button class="b" id="introKeep" type="button">Гледай демото</button><button class="b" id="introExplore" type="button">Разгледай сам</button></div></div>`;
 
-export function buildUI({ state, scene, version, actions, signal }) {
-  const cfg = scene.cfg, root = document.querySelector('#app'), $ = s => root.querySelector(s);
-  root.append(h(`<div class="top" id="top">
-    <div class="title"><h1>${cfg.title}</h1><button class="title-toggle" type="button" aria-haspopup="dialog" aria-controls="credits">София · НДК</button><button class="title-hide" id="titleHide" type="button" aria-label="Скрий заглавието" title="Скрий заглавието"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4l16 16M10.6 5.2A11 11 0 0 1 22 12a11 11 0 0 1-4.2 4.7M6.3 6.3A11 11 0 0 0 2 12a11 11 0 0 0 15.7 5.7M9.8 9.8a3 3 0 0 0 4.4 4.4"/></svg></button><p>${cfg.subtitle} · слънцето е изчислено за ${cfg.location.name}</p><div class="readout" id="readout"></div></div>
-    <div class="tr" role="toolbar" aria-label="Режими">
-      <button class="chip" id="panelBtn" type="button" aria-pressed="false" title="Скрий всичко (клавиш H)">${ICON.panel}<span>Само снимката</span></button>
-      <button class="chip" id="shotBtn" type="button" title="Запази кадъра като PNG">${ICON.camera}<span>Запази кадър</span></button>
-      <button class="chip" id="demoBtn" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${ICON.play}</svg><span>Демо</span></button>
-      <button class="chip" id="flashBtn" type="button" aria-pressed="false">${ICON.flash}<span>Без проблясвания</span></button>
-      <button class="chip" id="soundBtn" type="button" aria-pressed="false">${ICON.sound}<span id="soundLbl">Включи звука</span></button>
-      <button class="chip desktop-info" id="creditsTop" type="button" aria-haspopup="dialog">Информация и права</button>
-       <button class="chip mobile-more" id="moreBtn" type="button" aria-expanded="false" aria-controls="mobileMenu">Още</button>
-    </div></div>`));
-  root.append(h(`<button class="title-restore" id="titleRestore" type="button" aria-label="Покажи заглавието" title="Покажи заглавието"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>`));
-  root.append(h(`<div class="mobile-menu" id="mobileMenu" aria-label="Още действия"><button class="sec" id="menuCredits" type="button">Информация и права</button></div>`));
-  root.append(h(`<button class="mobile-open" id="mobileOpen" type="button" aria-expanded="false" aria-controls="panel">Контроли</button>`));
-  root.append(h(`<div class="demo-bar" id="demoBar" role="status"><span>Демо</span><button type="button" id="demoStop">Спри</button></div>`));
-  root.append(h(`<div class="caption" id="caption" aria-live="polite"></div>`));
-  root.append(h(`<section class="panel" id="panel" aria-label="Управление на сцената">
-    <div class="mobile-sheet-header"><button type="button" class="sec" id="mobileClose">Затвори</button><button type="button" class="sec now" id="mobileDone">Готово</button></div>
-    <div class="sheet-pinned"><button class="sheet-handle" id="sheetHandle" type="button" aria-expanded="true" aria-controls="panel" aria-label="Свий или разгъни управлението"><i aria-hidden="true"></i></button></div>
-    <div class="row row-time">
-      <div class="time"><span class="lab" id="hourLab">Час</span>
-        <button class="play" id="play" type="button" aria-label="Пусни деня"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" id="playIco">${ICON.play}</svg></button>
-        <span class="clock" id="clock" aria-hidden="true">18:45</span>
-        <label class="sr" for="hour">Час на деня</label><input id="hour" type="range" min="0" max="24" step="0.01" value="18.75" aria-valuetext="18:45">
-      </div>
-      <div class="grp season-group"><span class="lab">Сезон</span>
-        <div class="seg" id="seasons" role="group" aria-label="Сезон">${SEASONS.map(([k, n]) => `<button type="button" data-s="${k}" aria-pressed="false">${n}</button>`).join('')}</div>
-        <button type="button" class="sec special-entry" id="specialEntry" aria-expanded="false" aria-controls="specialPicker">Другата София</button>
-      </div>
-    </div>
-    <div class="row row-weather">
-      <div class="grp"><span class="lab">Време</span>
-        <div class="seg" id="weather" role="group" aria-label="Време">${WEATHERS.map(([k, n]) => `<button type="button" data-w="${k}" aria-pressed="false">${n}</button>`).join('')}</div>
-        <button class="sec now" id="now" type="button" title="Реалният час и времето в София в момента">Сега</button>
-      </div>
-      <div class="sl"><span class="lab">Вятър</span><label class="sr" for="wind">Сила на вятъра</label><input id="wind" type="range" min="0" max="1" step="0.01" value="0.3"></div>
-      <div class="sl"><span class="lab">Мъгла</span><label class="sr" for="fogLvl">Гъстота и височина на мъглата</label><input id="fogLvl" type="range" min="0" max="1" step="0.01" value="0.55"></div>
-      <div class="sl" style="max-width:220px"><span class="lab">Звук</span><label class="sr" for="vol">Сила на звука</label><input id="vol" type="range" min="0" max="1" step="0.01" value="0.7"></div>
-    </div>
-  </section>`));
-  root.append(h(`<span id="version" hidden aria-hidden="true">${version}</span>`));
-  root.append(h(`<button class="chip photo-exit" id="photoExit" type="button">Покажи управлението (H)</button>`));
-  root.append(h(`<div class="intro gone" id="intro" role="dialog" aria-labelledby="introTitle" aria-describedby="introText">
-    <h2 id="introTitle">Жива снимка на София</h2>
-    <p id="introText">НДК, Южният парк и Витоша през денонощието, сезоните и времето. Можеш да пуснеш демото от бутона „Демо“. Плъзни часа, смени сезона, пусни мъгла, буря или сняг, или натисни „Сега“ за реалното време в София.</p>
-    <div class="btns"><button class="pri" id="introSound" type="button">Демо със звук</button><button class="sec" id="introKeep" type="button">Гледай демото</button><button class="sec" id="introExplore" type="button">Разгледай сам</button></div></div>`));
-  root.append(h(`<dialog class="credits" id="credits" aria-labelledby="creditsTitle">
-    <h2 id="creditsTitle">Информация и права</h2>
-    <div class="mobile-scene-info"><h3>${cfg.title}</h3><div class="readout" id="detailsReadout"></div></div>
-    <p>Вариантите за сезони, час и време са направени с изкуствен интелект върху нея, а маските, дълбочината и движението са изчислени. Всички изображения: <b>всички права запазени</b>. Изходният код: MIT (виж <a href="https://bulgaria-through-the-year.vercel.app/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">пълните лицензи</a>).</p>
-    <ul>
-      <li><b>Дълбочина:</b> Depth Anything V2 Small (Apache-2.0), Yang и др., 2024.</li>
-      <li><b>Времето:</b> данни от <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a> (CC BY 4.0), при отваряне на сайта и при натискане на „Сега“.</li>
-      <li><b>Слънцето:</b> алгоритъм на NOAA Solar Calculator (Jean Meeus), изчислено за София; изгрев и залез са намерени чрез търсене.</li>
-      <li><b>Шрифт:</b> Manrope, © The Manrope Project Authors (SIL Open Font License 1.1).</li>
-    </ul>
-    <p class="muted">Симулация, не прогноза. Звукът е синтезиран в браузъра. Приложението не събира данни и не ползва бисквитки; в браузъра се пази само бележка, че си видял въведението.</p>
-    <div class="btns"><button type="button" class="pri" id="creditsClose">Затвори</button></div>
-  </dialog>`));
-  root.append(h(`<div class="toast" id="toast" role="status" aria-live="polite"></div>`));
-
-  const hourEl = $('#hour'), clockEl = $('#clock'), S = state.S;
-  let ui;
-  const togglePlayback = () => { actions.user(); state.set('playing', !S.playing); ui.syncPlay(); };
-  const mobileClock = installMobileClock(root, state, togglePlayback, ICON);
-  ui = {
-    markRealNow() { mobileClock.markRealNow(); },
-    markSimulated() { mobileClock.markSimulated(); },
-    toast(msg, ms = 5200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(ui._tt); ui._tt = setTimeout(() => t.classList.remove('on'), ms); },
-    caption(txt, ms = 2800) { const c = $('#caption'); c.textContent = txt; c.classList.add('on'); clearTimeout(ui._ct); ui._ct = setTimeout(() => c.classList.remove('on'), ms); },
-    syncTime() { hourEl.value = S.hour.toFixed(2); const f = formatClock(S.hour); if (clockEl.textContent !== f) { clockEl.textContent = f; hourEl.setAttribute('aria-valuetext', f); } },
-    syncDate() { const cur = state.seasonName; root.querySelectorAll('#seasons button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === cur))); ui.syncWeather(); },
-    syncWeather() {
-      root.querySelectorAll('#weather button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.w === S.weather)); if (b.dataset.w === 'snow') b.title = snowAllowed(state.doy) ? '' : 'През топлите месеци вали дъжд, не сняг'; });
-      $('#wind').value = S.wind; $('#fogLvl').value = S.fogLvl;
+export function buildUI({ state, scene, version, actions, signal, host }) {
+  const S = state.S;
+  // `weather` of the live mode: 'load' while asking Open-Meteo, 'ok' with `info`, 'off' when it cannot be reached
+  let live = false, weather = 'load', info = null, demoOn = false, note = '', noteTimer = 0;
+  const introOpen = () => !$('#intro').classList.contains('gone');
+  const menu = createMenu(host, {
+    title: scene.cfg.title.replace(' · ', ', '), signal,
+    onEscape() {
+      if (introOpen()) { actions.demo(false); ui.hideIntro(); return true; }
+      if (demoOn) { actions.demo(false); return true; }
+      return false;
     },
-    syncPlay() { $('#playIco').innerHTML = S.playing ? ICON.pause : ICON.play; $('#play').setAttribute('aria-label', S.playing ? 'Спри деня' : 'Пусни деня'); mobileClock.sync(); },
-    syncSound() { const on = S.sound; $('#soundBtn').setAttribute('aria-pressed', String(on)); $('#soundLbl').textContent = on ? 'Звук: включен' : 'Включи звука'; $('#soundBtn').setAttribute('aria-label', $('#soundLbl').textContent); $('#soundBtn .wave').setAttribute('opacity', on ? '1' : '.35'); },
-    syncFlash() { $('#flashBtn').setAttribute('aria-pressed', String(!S.flashes)); },
-    readout(alt) {
-      const pos = alt > 0.5 ? `Слънцето е ${Math.round(alt)}° над хоризонта` : alt > -0.833 ? 'Слънцето е на хоризонта' : `Слънцето е ${Math.round(-alt)}° под хоризонта`;
-      const html = `<b>${S.d} ${MONTHS[S.m]} ${S.y} · ${formatClock(S.hour)}</b><span class="readout-details"><br>${pos}<br>Изгрев ${formatClock(state.times.rise)} · Залез ${formatClock(state.times.set)}</span>`;
-      if (html !== ui._ro) { ui._ro = html; $('#readout').innerHTML = html; $('#detailsReadout').innerHTML = html; }
+  });
+  const { $, $$ } = menu;
+  host.insertAdjacentHTML('beforeend', `${INTRO}<span id="version" hidden aria-hidden="true">${version}</span>`);
+
+  // ---- status line: the only place for messages ----
+  function statusText() {
+    if (note) return note;
+    if (demoOn) return 'Демо: един ден и една година';
+    if (menu.world) return `Другата София: ${specialScene(menu.world).name}`;
+    if (!live) return `Симулация: ${SEASON_NAMES[state.seasonName]}, ${WEATHER_NAMES[state.effectiveWeather]}${S.fogAmt > 0 && S.weather !== 'fog' ? ' и мъгла' : ''}`;
+    if (weather === 'ok') return `В момента: ${describeWeather(info)}`;
+    return weather === 'load' ? 'Проверявам времето в София' : 'Няма връзка с Open-Meteo. Часът е реален, времето не е.';
+  }
+  function drawStatus() {
+    menu.setStatus(statusText());
+    menu.setReal(live && weather === 'ok' && !menu.world && !note && !demoOn);
+    press($('#now'), live && !menu.world);
+  }
+  function say(text, ms = 5000) {
+    note = text; clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { note = ''; drawStatus(); }, ms);
+    drawStatus();
+  }
+  function drawSliders() {
+    const foggy = S.fogAmt != null ? S.fogAmt > 0 : S.live ? S.live.fog > .3 : S.weather === 'fog';
+    for (const [ids, value] of [[['wind', 'wind2'], S.wind], [['fog', 'fog2'], foggy ? S.fogLvl : 0], [['vol', 'vol2', 'vol3'], S.vol]])
+      for (const id of ids) { const input = $('#' + id); input.value = value; fillTrack(input); }
+  }
+  function draw() {
+    menu.drawMoment(state, live && weather !== 'ok' ? null : state.effectiveWeather);
+    drawSliders();
+    drawStatus();
+  }
+
+  const ui = {
+    menu, say,
+    toast: say,
+    caption(text) { say(text, 3400); },
+    /** The real clock of Sofia is on; its weather arrives with setWeather(). */
+    markRealNow() { live = true; if (!info) weather = 'load'; note = ''; draw(); },
+    markSimulated() { if (!live && !note) return; live = false; info = null; note = ''; draw(); },
+    setWeather(result) { info = result.ok ? result : null; weather = result.ok ? 'ok' : 'off'; draw(); },
+    syncTime() { menu.drawTime(state); },
+    syncDate: draw, syncWeather: draw, syncPlay: draw,
+    syncSpecial(id) { menu.setWorld(id, actions.specialSetting()?.condition, actions.specialCondition); draw(); },
+    syncSpecialSetting(setting) { if (setting) menu.setCondition(setting.condition); },
+    setSpecialManifest(manifest) { menu.setWorlds(manifest); },
+    setDemo(on) { demoOn = on; if (!on) note = ''; press($('#demo'), on); draw(); },
+    leavingWorld(on) { on ? $('#back').setAttribute('aria-busy', 'true') : $('#back').removeAttribute('aria-busy'); },
+    showIntro(reduced) {
+      if (reduced) { $('#introText').textContent += ' Включено е намалено движение, затова демото не тръгва само.'; $('#introKeep').hidden = true; $('#introSound').textContent = 'Включи звука'; }
+      $('#intro').classList.remove('gone'); menu.focus($('#introExplore'));
     },
-    setPhotoMode(on) { document.body.classList.toggle('photo', on); $('#panelBtn').setAttribute('aria-pressed', String(on)); if (on) { $('#photoExit').focus({ preventScroll: true }); ui.toast('Само снимката. Натисни H или Esc, за да върнеш управлението.', 2600); } else $('#panelBtn').focus({ preventScroll: true }); },
-    get photoMode() { return document.body.classList.contains('photo'); },
-    setDemo(on) { if (on) mobileClock.markSimulated(); $('#demoBar').classList.toggle('on', on); },
-    showIntro(reduced) { if (matchMedia('(max-width: 820px), (max-height: 500px)').matches) return; if (reduced) { $('#introText').textContent += ' Включено е намалено движение, затова демото не тръгва само.'; $('#introKeep').hidden = true; $('#introSound').textContent = 'Включи звука'; } $('#intro').classList.remove('gone'); $('#introExplore').focus({ preventScroll: true }); },
     hideIntro() { $('#intro').classList.add('gone'); },
   };
+
   // ---- events ----
-  hourEl.addEventListener('input', () => { actions.user(); state.setHour(+hourEl.value); ui.syncTime(); });
-  $('#play').addEventListener('click', togglePlayback);
-  root.querySelectorAll('#seasons button').forEach(b => b.addEventListener('click', () => { actions.user(); state.setSeason(b.dataset.s); ui.syncDate(); if (S.weather === 'snow' && !snowAllowed(state.doy)) ui.toast('През топлите месеци не вали сняг: времето „Сняг“ се показва като дъжд.'); mobileSheet.applied(); }));
-  root.querySelectorAll('#weather button').forEach(b => b.addEventListener('click', () => {
-    actions.user(); state.setWeather(b.dataset.w); ui.syncWeather();
-    if (b.dataset.w === 'snow' && !snowAllowed(state.doy)) ui.toast('През топлите месеци не вали сняг: показвам дъжд. Избери зима или късна есен за сняг.');
-    mobileSheet.applied();
-  }));
-  $('#wind').addEventListener('input', e => { actions.user(); state.set('wind', +e.target.value); });
-  $('#fogLvl').addEventListener('input', e => { actions.user(); state.set('fogLvl', +e.target.value); });
-  $('#vol').addEventListener('input', e => { state.set('vol', +e.target.value); actions.volume(+e.target.value); });
-  $('#soundBtn').addEventListener('click', () => { actions.sound(!S.sound); ui.syncSound(); });
-  $('#flashBtn').addEventListener('click', () => { state.set('flashes', !S.flashes); ui.syncFlash(); ui.toast(S.flashes ? 'Проблясванията на мълниите са включени.' : 'Без проблясвания: мълниите само меко осветяват облаците.', 2600); });
-  $('#panelBtn').addEventListener('click', () => ui.setPhotoMode(!ui.photoMode));
-  $('#photoExit').addEventListener('click', () => ui.setPhotoMode(false));
-  $('#shotBtn').addEventListener('click', () => actions.saveFrame());
-  $('#demoBtn').addEventListener('click', () => actions.demo(true));
-  $('#demoStop').addEventListener('click', () => actions.demo(false));
-  $('#now').addEventListener('click', async () => { const b = $('#now'); b.disabled = true; try { await actions.now(); mobileSheet.applied(); } finally { b.disabled = false; ui.syncTime(); ui.syncDate(); } });
-  $('#introSound').addEventListener('click', () => { actions.sound(true); ui.syncSound(); ui.hideIntro(); if (!S.reducedMotion) actions.demo(true, true); });
-  $('#introKeep').addEventListener('click', () => ui.hideIntro());
-  $('#introExplore').addEventListener('click', () => { actions.demo(false); ui.hideIntro(); });
-  const dlg = $('#credits'), opener = $('#creditsTop');
-  let creditsReturn = opener;
-  const openCredits = button => { creditsReturn = button; dlg.showModal(); };
-  opener.addEventListener('click', () => openCredits(opener));
-  $('#creditsClose').addEventListener('click', () => dlg.close());
-  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // click on the backdrop
-  dlg.addEventListener('close', () => creditsReturn.focus({ preventScroll: true }));
-  const mobileSheet = installMobileSheet(root, openCredits, signal);
-  const specialUI = installSpecialUI(root, actions, state, {
-    togglePlayback,
-    closeMobilePanel: mobileSheet.applied,
-    setHour(hour) { actions.user(); state.setHour(hour); ui.syncTime(); },
-  }, signal);
-  ui.setSpecialManifest = specialUI.setManifest;
-  ui.syncSpecial = id => { document.body.classList.toggle('special-active', !!id); specialUI.sync(id); };
-  ui.syncSpecialSetting = specialUI.syncSetting;
-  addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || dlg.open || document.body.classList.contains('special-picker-open')) return;   // a modal dialog owns the keyboard
-    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
-    if ((e.key === 'h' || e.key === 'H' || e.key === 'х' || e.key === 'Х') && !typing) { ui.setPhotoMode(!ui.photoMode); e.preventDefault(); }
-    else if (e.key === 'Escape') { if (mobileSheet.dismiss()) { e.preventDefault(); return; } if (ui.photoMode) ui.setPhotoMode(false); else if (!$('#intro').classList.contains('gone')) { actions.demo(false); ui.hideIntro(); } else actions.demo(false); }
-  }, { signal });
-  signal.addEventListener('abort', () => { clearTimeout(ui._tt); clearTimeout(ui._ct); }, { once: true });
-  ui.syncTime(); ui.syncDate(); ui.syncPlay(); ui.syncSound(); ui.syncFlash();
+  const on = (selector, type, listener) => $(selector).addEventListener(type, listener);
+  menu.onSnowDisabled = say;
+  on('#hour', 'input', event => { actions.user(); state.setHour(Math.min(+event.target.value, 23.999)); draw(); });
+  on('#play', 'click', () => { const playing = !S.playing; actions.user(); state.set('playing', playing); draw(); });
+  for (const button of $$('[data-s]')) button.addEventListener('click', () => {
+    actions.user(); state.setSeason(button.dataset.s);
+    if (S.weather === 'snow' && !snowAllowed(state.doy)) { state.setWeather('rain'); say('Снегът стана дъжд: сняг има само от ноември до април.'); }
+    draw();
+  });
+  for (const button of $$('[data-w]')) button.addEventListener('click', () => { actions.user(); state.setWeather(button.dataset.w); draw(); });
+  for (const id of ['#wind', '#wind2']) on(id, 'input', event => { actions.user(); state.set('wind', +event.target.value); draw(); });
+  for (const id of ['#fog', '#fog2']) on(id, 'input', event => {
+    actions.user();
+    const value = +event.target.value;
+    if (value < .02 && S.weather === 'fog') state.setWeather('clear'); else state.setFog(value);
+    draw();
+  });
+  // one volume, shown where there is room for it: main row, „Още“ on narrow screens, the atmosphere row in the other worlds
+  for (const input of $$('.vol')) input.addEventListener('input', () => { state.set('vol', +input.value); actions.volume(S.vol); drawSliders(); });
+  on('#sound', 'click', () => { actions.sound(!S.sound); say(S.sound ? 'Звукът е включен' : 'Звукът е изключен', 1800); });
+  on('#shot', 'click', () => actions.saveFrame());
+  on('#demo', 'click', () => actions.demo(!demoOn));
+  on('#now', 'click', async () => { const button = $('#now'); button.setAttribute('aria-busy', 'true'); try { await actions.now(); } finally { button.removeAttribute('aria-busy'); draw(); } });
+  for (const button of $$('[data-special]')) button.addEventListener('click', async () => {
+    actions.demo(false);
+    button.setAttribute('aria-busy', 'true');
+    try { await actions.selectSpecial(button.dataset.special); } catch (error) { say(error.message); } finally { button.removeAttribute('aria-busy'); }
+  });
+  on('#back', 'click', () => { if (menu.world) actions.exitSpecial(); else { menu.setRow('worlds', false); menu.focus($('#worlds')); } });
+  on('#introSound', 'click', () => { actions.sound(true); ui.hideIntro(); if (!S.reducedMotion) actions.demo(true); });
+  on('#introKeep', 'click', () => ui.hideIntro());
+  on('#introExplore', 'click', () => { actions.demo(false); ui.hideIntro(); });
+
+  // The state can also change on its own: the clock, the playback, the demo.
+  let shownTick = 0;
+  state.on(what => {
+    if (what === 'hour') menu.drawTime(state);
+    else if (what === 'tick') { const now = performance.now(); if (now - shownTick > 100) { shownTick = now; menu.drawTime(state); } }
+    else if (what === 'sound') press($('#sound'), S.sound);
+    else if (what === 'date' || what === 'playing') draw();
+  });
+  signal.addEventListener('abort', () => clearTimeout(noteTimer), { once: true });
+  draw();
   return ui;
 }
