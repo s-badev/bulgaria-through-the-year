@@ -56,7 +56,7 @@ On first load the site starts at the **real date, time and weather in Sofia**. �
 
 ![Three phone views of the redesigned site showing winter in Sofia, the expanded More controls and Sofia 2150](docs/screenshots/menu-2026-12/mobile-gallery.webp)
 
-Winter in Sofia · Expanded „Още“ menu · Sofia 2150
+Winter and autumn with „Още“ expanded · Sofia 2150
 
 ---
 
