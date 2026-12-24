@@ -62,11 +62,11 @@ export const REF_LIGHT = { amb: [0.084, 0.137, 0.223], sun: [0.916, 0.863, 0.777
 const LIGHT = [ // alt, direct sun colour*intensity, sky ambient. Dusk levels follow the exposure of the dawn photographs (blue hour ~45% of day).
   { alt: -18, sun: [0, 0, 0], amb: [0.030, 0.027, 0.030] },
   { alt: -10, sun: [0, 0, 0], amb: [0.075, 0.08, 0.12] },
-  { alt: -5, sun: [0, 0, 0], amb: [0.36, 0.38, 0.52] },
-  { alt: -1, sun: [0.03, 0.012, 0.005], amb: [0.44, 0.40, 0.46] },
-  { alt: 1.5, sun: [0.45, 0.24, 0.10], amb: [0.30, 0.28, 0.34] },
-  { alt: 5, sun: [0.80, 0.52, 0.27], amb: [0.17, 0.19, 0.27] },
-  { alt: 14, sun: [0.93, 0.80, 0.60], amb: [0.095, 0.14, 0.223] },
+  { alt: -5, sun: [0, 0, 0], amb: [0.17, 0.20, 0.31] },
+  { alt: -1, sun: [0.03, 0.012, 0.005], amb: [0.29, 0.29, 0.37] },
+  { alt: 1.5, sun: [0.80, 0.38, 0.14], amb: [0.25, 0.25, 0.33] },
+  { alt: 5, sun: [1.08, 0.67, 0.32], amb: [0.17, 0.19, 0.27] },
+  { alt: 14, sun: [1.06, 0.86, 0.60], amb: [0.095, 0.14, 0.223] },
   { alt: 30, sun: [0.916, 0.863, 0.777], amb: [0.084, 0.137, 0.223] },
 ];
 export const lightColors = alt => key(LIGHT, alt, ['sun', 'amb']);

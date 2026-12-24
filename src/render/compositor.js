@@ -3,6 +3,7 @@ import { createProgram, drawFullscreen, createTarget, bindTarget, createTexture 
 import { SHADOW_FS, BASE_FS, COMPOSITE_FS } from './shaders.js';
 import { blendState, sunDirection, skyColors, mix3, clamp, sstep, lerp, SEASONS } from '../engine/blend.js';
 import { loadPhoto, disposePhoto, photoReady, loadBitmap } from '../engine/scene.js';
+import { sunPosition, sofiaToUtc } from '../engine/sun.js';
 import { moonLighting, moonParameters } from './sky-effects.js';
 import { reportSceneError } from '../diagnostics.js';
 
@@ -51,6 +52,26 @@ export class Compositor {
     const has = {}; for (const id of Object.keys(s.photos)) has[id] = photoReady(s, id);
     for (const id of ['night', 'winter-night', 'rain-night', 'fog', 'dawn-golden', 'dawn-bluehour', 'evening-golden', 'evening-bluehour', 'spring']) if (!(id in has)) has[id] = false;
     return has;
+  }
+  /** Photos the target state will show that are not on the GPU yet (starts loading them). A failed photo never blocks. */
+  missing(state) {
+    const s = this.scene, S = state.S, season = state.seasonTarget, env = state.targets(), loc = state.loc;
+    const sun = sunPosition(sofiaToUtc(S.y, S.m, S.d, S.hour), loc.lat, loc.lon), alt = sun.elevation;
+    const want = new Set(['master']), snowy = season.winter > 0.05 || env.snow > 0.4;
+    for (const k of SEASONS) if (season[k] > 0.05) want.add(SEASON_PHOTO[k]);
+    if (snowy) want.add('winter-snow');
+    if (alt < -5) want.add(snowy ? 'winter-night' : 'night');
+    else if (alt < 14 && env.cloud < 0.7) { const d = sun.hourAngle < 0 ? 'dawn' : 'evening'; if (alt < 12) want.add(d + '-golden'); if (alt < 1) want.add(d + '-bluehour'); }
+    if (alt < -5 && season.autumn > 0.5 && env.rain > 0.3) want.add('rain-night');
+    if (alt > -3 && season.autumn > 0.5 && env.fog > 0.5) want.add('fog');
+    const out = [];
+    for (const id of want) {
+      const p = s.photos[id]; if (!p) continue;
+      p.lastUsed = performance.now();
+      if (p.state === 'idle') loadPhoto(this.gl, s, id);
+      if (p.state !== 'ready' && p.state !== 'error') out.push(id);
+    }
+    return out;
   }
   photo(id, fallback) { const p = this.scene.photos[id]; return p && p.state === 'ready' ? p.tex : fallback; }
 
@@ -114,10 +135,19 @@ export class Compositor {
     lit = mix3(lit, [0.95, 0.52, 0.34].map(v => v * (0.25 + 0.75 * dayL)), b.golden * 0.55 + b.alpenglow * (1 - b.overcast) * 0.25);
     lit = mix3(lit, lit.map(v => v * 0.30), env.storm * 0.85);
     lit = lit.map((v, i) => v + [0.016, 0.012, 0.010][i] * b.lightsOn * (0.4 + 0.6 * env.cloud)); // city glow under the clouds at night
-    const dark = lit.map((v, i) => v * [0.40, 0.43, 0.50][i]);
+    // twilight: clouds take their colour from the blue-hour sky instead of turning into brown blotches
+    const tw = sstep(-13, -5.5, alt) * sstep(5, -1, alt);
+    const skyMid = mix3(b.sky.zen, b.sky.hor, 0.55), lum = skyMid[0] * 0.21 + skyMid[1] * 0.72 + skyMid[2] * 0.07;
+    const grey = mix3(skyMid, [lum, lum * 1.06, lum * 1.3], 0.5 + 0.35 * b.overcast);
+    const slate = grey.map((v, i) => (v * 1.15 + [0.075, 0.072, 0.085][i] * (0.4 + b.overcast)) * (1 - 0.48 * env.storm) * (1 - 0.1 * env.rain));
+    lit = mix3(lit, slate, tw * 0.9);
+    lit = lit.map((v, i) => v + [0.012, 0.016, 0.026][i] * b.overcast * (1 - dayL)); // an overcast night sky is never pure black over a city
+    const dark = lit.map((v, i) => v * lerp([0.40, 0.43, 0.50][i], [0.70, 0.73, 0.80][i], tw));
     let fogCol = mix3([0.045, 0.046, 0.058], [0.76, 0.78, 0.81], sstep(-7, 10, alt));
     fogCol = mix3(fogCol, [0.95, 0.66, 0.46].map(v => v * (0.3 + 0.5 * dayL)), b.golden * 0.4);
-    fogCol = fogCol.map((v, i) => v + [0.17, 0.12, 0.078][i] * b.lightsOn * (1 - 0.5 * dayL)); // lamps make night fog glow
+    fogCol = fogCol.map((v, i) => v + [0.125, 0.122, 0.120][i] * b.lightsOn * (1 - 0.5 * dayL)); // lamps make night fog glow
+    // at dusk the fog is blue-grey like the sky around it, not a muddy band
+    fogCol = mix3(fogCol, mix3(b.sky.hor, [0.29, 0.31, 0.39], 0.68).map((v, i) => v + [0.03, 0.028, 0.026][i] * b.lightsOn), tw * 0.85);
     const haze = mix3(b.sky.hor, lit.map((v, i) => v * [0.80, 0.83, 0.90][i]), clamp(b.overcast * 1.1));
     const reduce = !!opts.reducedMotion;
     const darkness = 1 - sstep(-12, 5, alt);
@@ -151,7 +181,7 @@ export class Compositor {
   layout(cw, ch) {
     const as = cw / ch, ai = this.W / this.H, fx = this.scene.cfg.camera.focusX ?? 0.5;
     this.focusX = fx;
-    if (as > ai) { const k = ai / as; this.view.cov = [0, 0.5 - k / 2, 1, k]; }
+    if (as > ai) { const k = ai / as; this.view.cov = [0, (1 - k) * 0.4, 1, k]; }
     else { const k = as / ai; this.view.cov = [clamp(fx - k / 2, 0, 1 - k), 0, k, 1]; }
     this.coverWidth = this.view.cov[2];
     if (this.panEnabled) this.applyPan();

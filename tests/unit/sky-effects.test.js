@@ -13,7 +13,7 @@ test('lunar phase changes with the date and wraps after a synodic month', () => 
 });
 
 test('moon visibility follows sky darkness and weather without moving the Moon', () => {
-  const date = { y: 2026, m: 6, d: 15, hour: 23 };
+  const date = { y: 2026, m: 6, d: 28, hour: 23 };
   const clear = { cloud: 0.04, fog: 0, storm: 0 };
   const full = moonParameters(date, 1, clear);
   assert.equal(moonParameters(date, 0, clear)[3], 0);
@@ -22,7 +22,8 @@ test('moon visibility follows sky darkness and weather without moving the Moon',
   assert(moonParameters(date, 1, { cloud: 0.85, fog: 0, storm: 0 })[3] < full[3]);
   assert(moonParameters(date, 1, { cloud: 0.22, fog: 1, storm: 0 })[3] < 0.01);
   assert(moonParameters(date, 1, { cloud: 1, fog: 0, storm: 1 })[3] < 0.01);
-  const quarter = { ...date, d: 21, hour: 14 };
+  assert.equal(moonParameters({ y: 2026, m: 6, d: 15, hour: 23 }, 1, clear)[3], 0, 'the Moon has already set');
+  const quarter = { ...date, d: 21, hour: 18 };
   const day = moonParameters(quarter, 0, clear);
   const twilight = moonParameters(quarter, .5, clear);
   const night = moonParameters(quarter, 1, clear);

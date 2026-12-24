@@ -3,7 +3,7 @@
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function solarMix(sun) {
   const altitude = sun.elevation;
-  const day = smooth(-3, 9, altitude);
+  const day = smooth(-2, 15, altitude);
   const night = 1 - smooth(-11, -3, altitude);
   const twilight = Math.max(0, 1 - day - night);
   const warm = (1 - smooth(9, 28, altitude)) * smooth(-7, 2, altitude);

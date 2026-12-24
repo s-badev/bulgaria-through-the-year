@@ -21,11 +21,19 @@ export class State {
     this.seasonTarget = seasonWeights(this.doy);
     this.emit('date');
   }
-  setSeason(name) { const [m, d] = SEASON_DATE[name]; this.setDate(this.S.y, m, d); }
+  /** Today if today is fully in that season, otherwise the season's date closest to today (in December "winter" is next January, not last). */
+  setSeason(name, now = Date.now()) {
+    const t = utcToSofia(now), today = Date.UTC(t.y, t.m, t.d);
+    if (seasonWeights(dayOfYear(t.y, t.m, t.d))[name] > 0.98) return this.setDate(t.y, t.m, t.d);
+    const [m, d] = SEASON_DATE[name], y = [t.y - 1, t.y, t.y + 1].sort((a, b) => Math.abs(Date.UTC(a, m, d) - today) - Math.abs(Date.UTC(b, m, d) - today))[0];
+    this.setDate(y, m, d);
+  }
   setHour(h) { this.S.hour = ((h % 24) + 24) % 24; this.emit('hour'); }
-  setWeather(w) { if (WEATHER[w]) { this.S.weather = w; this.S.live = null; this.emit('weather'); } }
+  setWeather(w) { if (WEATHER[w]) { this.S.weather = w; this.S.live = null; this.S.fogAmt = null; this.emit('weather'); } }
+  /** The fog slider changes only the fog; rain, snow and clouds stay as they are. */
+  setFog(v) { this.S.fogAmt = v < 0.02 ? 0 : clamp(v / 0.35); if (v >= 0.02) this.S.fogLvl = v; this.emit('fogLvl'); }
   /** Live weather (Open-Meteo): exact cloud/rain/fog amounts instead of a preset. */
-  setLive(m) { this.S.weather = m.preset; this.S.live = m.env; this.S.wind = m.wind; this.S.fogLvl = m.fogLvl; this.emit('weather'); this.emit('wind'); }
+  setLive(m) { this.S.weather = m.preset; this.S.live = m.env; this.S.fogAmt = null; this.S.wind = m.wind; this.S.fogLvl = m.fogLvl; this.emit('weather'); this.emit('wind'); }
   set(key, value) { this.S[key] = value; this.emit(key); }
   /** Set the real current Sofia date and time. */
   setNow(ms = Date.now()) {
@@ -39,6 +47,9 @@ export class State {
   /** Snow needs the cold part of the year; otherwise the same clouds bring rain. */
   get effectiveWeather() { return this.S.weather === 'snow' && !snowAllowed(this.doy) ? 'rain' : this.S.weather; }
   targets() {
+    const t = this.weatherTargets(); return this.S.fogAmt == null ? t : { ...t, fog: this.S.fogAmt };
+  }
+  weatherTargets() {
     const live = this.S.live; if (!live) return WEATHER[this.effectiveWeather];
     return snowAllowed(this.doy) || !live.snow ? live : { ...live, rain: Math.max(live.rain, live.snow), snow: 0 };
   }
