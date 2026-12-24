@@ -22,7 +22,7 @@ export class Compositor {
     this.prevKey = ''; this.prevSunKey = ''; this.baseRenders = 0; this.shadowRenders = 0;
     this.shadowSteps = 30; this.maxPhotos = 12;
     this.view = { cov: [0, 0, 1, 1], zoom: 1.03, par: [0, 0] };
-    this.panEnabled = false; this.panX = null; this.coverWidth = 1; this.focusX = 0.5;
+    this.panEnabled = false; this.panX = null; this.panned = false; this.coverWidth = 1; this.focusX = 0.5;
     this.blend = null; this.trafficLayer = null; this.trafficRenders = 0;
     this.moonTexture = null;
     this.moonRequested = false; this.needed = new Set();
@@ -198,12 +198,17 @@ export class Compositor {
   }
   applyPan() {
     if (!this.panEnabled) return;
-    if (this.panX === null) this.panX = this.centerPan();
+    if (!this.panned) this.panX = this.centerPan(); // the NDK stays in the middle while the menu changes height
     const [min, max] = this.panBounds();
     this.view.cov[0] = min + this.panX * Math.max(0, max - min);
   }
   setPan(x) {
+    this.panned = true;
     this.panX = clamp(x);
+    this.applyPan();
+  }
+  recenter() {
+    this.panned = false;
     this.applyPan();
   }
   panByPixels(dx, width) {

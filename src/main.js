@@ -97,7 +97,7 @@ async function boot() {
     const width = Math.max(2, Math.round(canvas.clientWidth * dpr)), height = Math.max(2, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
-    comp.panEnabled = canvas.clientWidth / canvas.clientHeight < 1.4; // the sides of the photograph are cut off
+    comp.panEnabled = mobile.matches || canvas.clientWidth / canvas.clientHeight < 1.4; // the sides of the photograph are cut off
     comp.layout(width, height);
   };
   const canvasSize = new ResizeObserver(resize);

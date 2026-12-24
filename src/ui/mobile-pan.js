@@ -5,11 +5,11 @@ export function installMobilePan(canvas, comp, reducedMotion) {
   const reset = () => {
     stopReset();
     const start = comp.panX, target = comp.centerPan();
-    if (start === null || reducedMotion() || Math.abs(start - target) < 0.001) { comp.setPan(target); return; }
+    if (start === null || reducedMotion() || Math.abs(start - target) < 0.001) { comp.recenter(); return; }
     const began = performance.now();
     const step = now => {
       const t = Math.min(1, (now - began) / 240), eased = t * t * (3 - 2 * t);
-      comp.setPan(start + (target - start) * eased);
+      if (t >= 1) comp.recenter(); else comp.setPan(start + (target - start) * eased);
       resetFrame = t < 1 ? requestAnimationFrame(step) : 0;
     };
     resetFrame = requestAnimationFrame(step);
@@ -58,8 +58,14 @@ export function rescueTapAfterDrag(canvas, host, signal) {
     if (!armed || !button || event.pointerType !== 'touch' || !event.isPrimary) return;
     armed = false;
     if (button !== down?.button || event.timeStamp - down.time > 500) return;
-    const done = () => { clearTimeout(timer); host.removeEventListener('click', done, true); };
-    const timer = setTimeout(() => { done(); if (!button.disabled) button.click(); }, 350);
-    host.addEventListener('click', done, true);
+    // The real click comes right after pointerup. If it does not, press the button once and ignore a late one.
+    let pressed = false;
+    const onClick = click => {
+      if (!pressed) clearTimeout(timer);
+      else if (click.isTrusted && button.contains(click.target)) { click.preventDefault(); click.stopImmediatePropagation(); }
+    };
+    const timer = setTimeout(() => { if (!button.disabled) { pressed = true; button.click(); } }, 60);
+    host.addEventListener('click', onClick, true);
+    setTimeout(() => host.removeEventListener('click', onClick, true), 500);
   }, { signal });
 }

@@ -43,9 +43,9 @@ export function buildUI({ state, scene, version, actions, signal, host }) {
     noteTimer = setTimeout(() => { note = ''; drawStatus(); }, ms);
     drawStatus();
   }
+  const foggy = () => S.fogAmt != null ? S.fogAmt > 0 : S.live ? S.live.fog > .3 : S.weather === 'fog';
   function drawSliders() {
-    const foggy = S.fogAmt != null ? S.fogAmt > 0 : S.live ? S.live.fog > .3 : S.weather === 'fog';
-    for (const [ids, value] of [[['wind', 'wind2'], S.wind], [['fog', 'fog2'], foggy ? S.fogLvl : 0], [['vol', 'vol2', 'vol3'], S.vol]])
+    for (const [ids, value] of [[['wind', 'wind2'], S.wind], [['fog', 'fog2'], foggy() ? S.fogLvl : 0], [['vol', 'vol2', 'vol3'], S.vol]])
       for (const id of ids) { const input = $('#' + id); input.value = value; fillTrack(input); }
   }
   function draw() {
@@ -89,8 +89,9 @@ export function buildUI({ state, scene, version, actions, signal, host }) {
   for (const button of $$('[data-w]')) button.addEventListener('click', () => { actions.user(); state.setWeather(button.dataset.w); draw(); });
   for (const id of ['#wind', '#wind2']) on(id, 'input', event => { actions.user(); state.set('wind', +event.target.value); draw(); });
   for (const id of ['#fog', '#fog2']) on(id, 'input', event => {
+    // Fog starts at .02. One arrow key from zero gives .01, which must not fall back to zero.
+    const typed = +event.target.value, value = typed > 0 && typed < .02 && !foggy() ? .02 : typed;
     actions.user();
-    const value = +event.target.value;
     if (value < .02 && S.weather === 'fog') state.setWeather('clear'); else state.setFog(value);
     draw();
   });
