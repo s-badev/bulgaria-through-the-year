@@ -14,17 +14,17 @@
 [![Open-Meteo](https://img.shields.io/badge/Open--Meteo-Live%20Weather-2C7BE5)](https://open-meteo.com)
 [![Depth Anything V2](https://img.shields.io/badge/Depth%20Anything%20V2-Depth%20Maps-7C3AED)](https://github.com/DepthAnything/Depth-Anything-V2)
 [![Playwright](https://img.shields.io/badge/Playwright-Visual%20QA-2EAD33?logo=playwright&logoColor=white)](#-tests-and-qa)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-36%20passing-339933?logo=node.js&logoColor=white)](#-tests-and-qa)
+[![Tests](https://img.shields.io/badge/Node.js-Unit%20Tests-339933?logo=node.js&logoColor=white)](#-tests-and-qa)
 [![Vercel](https://img.shields.io/badge/Vercel-Static%20Hosting-000000?logo=vercel&logoColor=white)](#-deployment)
 [![License](https://img.shields.io/badge/Code-MIT%20%C2%B7%20Photos%20All%20Rights%20Reserved-lightgrey)](#-licence)
 
-> **България през годината · Жива снимка на София: НДК и Витоша.** Една истинска снимка, която се променя непрекъснато според часа на деня, сезона, времето и вятъра. Слънцето е изчислено реално за София, колите карат само по асфалта от снимката, фонтаните, лампите, птиците и листата живеят, а звукът е синтезиран в браузъра. При отваряне сайтът показва реалните дата, час и време в София. В „Другата София“ има шест фантастични свята. Статичен сайт, без сървър, без ключове, без разходи.
+> **България през годината · Жива снимка на София: НДК и Витоша.** Една истинска снимка, която се променя непрекъснато според часа на деня, сезона, времето и вятъра. Слънцето е изчислено реално за София, колите карат само по асфалта от снимката, фонтаните, лампите, птиците и листата живеят, а звукът е синтезиран в браузъра. При отваряне сайтът показва реалните дата, час и време в София. Часът, сезонът, времето и шестте свята в „Другата София“ се управляват от общо меню под снимката.
 
 **Bulgaria through the Year** is a *living photograph* of Sofia: the National Palace of Culture (NDK) with Vitosha mountain behind it. It is one real photograph that changes continuously with the time of day, the season, the weather and the wind, rendered in the browser with **WebGL2**.
 
-The sun is computed for Sofia with the **NOAA** algorithm, the live weather comes from **Open-Meteo**, traffic is cut out of the photograph itself and drives only on its asphalt, and every sound is synthesised with **Web Audio**. Everything is static: no backend, no API key, no running cost.
+The sun is computed for Sofia with the **NOAA** algorithm, the live weather comes from **Open-Meteo**, traffic is cut out of the photograph itself and drives only on its asphalt, and every sound is synthesised with **Web Audio**. The app is hosted as a static site.
 
-The interface is Bulgarian; the code and this documentation are English-friendly for technical review.
+The Bulgarian interface uses one responsive menu beneath the panorama. It groups the clock, time slider, weather, seasons and „Другата София“ in one place. On phones, swipe the panorama and open „Още“ for wind, fog and volume.
 
 ---
 
@@ -34,6 +34,7 @@ The interface is Bulgarian; the code and this documentation are English-friendly
 | ----------------------- | ------------------------------------------------------------------- |
 | Living photograph       | https://bulgaria-through-the-year.vercel.app/                       |
 | Summer evening with rain | https://bulgaria-through-the-year.vercel.app/?date=2026-07-15&h=20.4&w=rain |
+| Sofia 2150             | https://bulgaria-through-the-year.vercel.app/?special=cyberpunk&date=2026-07-15&h=21.5 |
 | Photo mode (no UI)      | https://bulgaria-through-the-year.vercel.app/?ui=0                  |
 | Lite mode (no WebGL)    | https://bulgaria-through-the-year.vercel.app/?lite=1                |
 
@@ -43,27 +44,19 @@ On first load the site starts at the **real date, time and weather in Sofia**. �
 
 ## 🖼️ Screenshots
 
-| | |
-|---|---|
-| ![Summer noon](docs/screenshots/01-summer-noon.jpg) | ![Golden evening](docs/screenshots/02-golden-evening.jpg) |
-| **Summer noon** | **Golden evening** |
-| ![Summer night with traffic](docs/screenshots/03-summer-night-traffic.jpg) | ![Autumn fog](docs/screenshots/04-autumn-fog.jpg) |
-| **Summer night with live traffic** | **Autumn fog below Vitosha** |
-| ![Winter snow](docs/screenshots/05-winter-snow.jpg) | ![Controls](docs/screenshots/06-controls.jpg) |
-| **Winter snow** | **Controls: date, time, weather, wind, fog** |
+### Sofia on a summer evening
 
-### 🌌 „Другата София“ — Other Sofia worlds
+![Desktop view of NDK and Vitosha on a summer evening with the new time, season and weather menu below the panorama](docs/screenshots/menu-2026-12/sofia-desktop.webp)
 
-| | | |
-|---|---|---|
-| ![Planet over Sofia](docs/screenshots/impossible-sofia/planet-desktop.jpg) | ![Sofia 2150](docs/screenshots/impossible-sofia/cyberpunk-desktop.jpg) | ![Sandstorm](docs/screenshots/impossible-sofia/sandstorm-desktop.jpg) |
-| **Планета над София** | **София 2150** | **Пясъчна буря** |
-| ![Ice age Sofia](docs/screenshots/impossible-sofia/ice-age-desktop.jpg) | ![Sofia after 100 years without people](docs/screenshots/impossible-sofia/abandoned-desktop.jpg) | ![The great flood](docs/screenshots/phase-g/flood-21h.jpg) |
-| **Ледникова София** | **София след 100 години без хора** | **Големият потоп** |
+### „Другата София“
+
+![Planet above Sofia at dusk with the atmosphere controls below the panorama](docs/screenshots/menu-2026-12/other-sofia-desktop.webp)
 
 ### Mobile views
 
-![Mobile views of Sofia and Vitosha, the bottom-sheet controls and the Sofia 2150 world](docs/screenshots/mobile-gallery.webp)
+![Three phone views of the redesigned site showing winter in Sofia, the expanded More controls and Sofia 2150](docs/screenshots/menu-2026-12/mobile-gallery.webp)
+
+Winter in Sofia · Expanded „Още“ menu · Sofia 2150
 
 ---
 
@@ -80,8 +73,8 @@ On first load the site starts at the **real date, time and weather in Sofia**. �
 * 🔊 **Synthesised sound**: rain, wind, thunder delayed by distance, city hum, fountains, crickets, birds, a distant plane — off until you turn it on.
 * 🌌 **„Другата София“**: six fantasy worlds, each with day, dusk, night and its own weather.
 * 📱 **Mobile-first controls**: one menu under the photograph, horizontal pan over the panorama, nothing on top of the picture.
-* 🛟 **Never a black screen**: diagnostics and a photo fallback when WebGL fails, plus `?lite=1` without WebGL.
-* ♿ **Accessible**: reduced motion, a „Без проблясвания“ (no flashes) toggle within WCAG 2.3.1, full keyboard control.
+* 🛟 **Photo fallback**: the same menu stays available when WebGL fails or when opened with `?lite=1`.
+* ♿ **Accessible controls**: visible keyboard focus and support for the system’s reduced-motion preference.
 * 📷 **Photo mode** (`H`) and **save frame as PNG**.
 
 ---
@@ -96,7 +89,7 @@ flowchart TD
   D --> E[Real date and time in Sofia]
   E --> F[Live weather from Open-Meteo]
   F --> G[Living photograph]
-  G --> H[Change date, time, season]
+  G --> H[Change time or season]
   G --> I[Change weather, wind, fog]
   G --> J[Sound on / off]
   G --> K[Photo mode or save PNG]
@@ -125,13 +118,12 @@ On top of the real Sofia, **„Другата София“** opens six photogra
 
 * Living photograph (desktop)
 * One menu: season, time, play/pause, weather, wind, fog, sound, demo, „Сега“ with the real weather in Sofia
-* Mobile bottom sheet and compact clock
-* Mobile horizontal pan with hint
+* Responsive menu beneath the panorama, with „Още“ for extra controls on narrow screens
+* Mobile horizontal pan with a hint and a centred starting view
 * „Другата София“ world picker
 * Six special worlds with day / dusk / night and weather
 * Photo mode (`H`, `?ui=0`)
 * Photo fallback and lite mode (`?lite=1`)
-* „Информация и права“ dialog with credits and licences
 * Dev-only debug overlay (`D`: traffic mask, lanes, spawn points, signals)
 
 ---
@@ -192,21 +184,20 @@ On top of the real Sofia, **„Другата София“** opens six photogra
 
 ### 📱 Mobile
 
-* The same menu on every screen; wind, fog and sound sit behind „Още“ on narrow ones.
-* Horizontal pan over the full panorama with touch, with a pan hint.
-* Checked at 360×500, 360×640, 390×700, 390×844, 412×915 and 844×390.
+* The menu stays below the scene. The clock and time slider remain available while „Още“ expands wind, fog and volume on narrow screens.
+* Swipe to pan across the panorama. The NDK stays centred while the menu changes size, until you pan away.
 
 ### 🛟 Resilience
 
 * Startup diagnostics for shader compile errors, framebuffer failure, missing WebGL2, failed assets and lost context.
-* On failure the site switches to a photo view that keeps date, time and weather; interactive mode can be retried.
+* On failure the site switches to a photo view that keeps date, time and weather. It uses the same menu and allows a retry of the interactive mode.
+* Changing the moment keeps the previous frame visible while the new photographs load, then crossfades to the new scene.
 * `?lite=1` skips WebGL and the main bundle entirely.
 * Adaptive quality lowers the cost on weaker GPUs.
 
 ### ♿ Accessibility
 
 * `prefers-reduced-motion` is respected.
-* „Без проблясвания“ removes lightning flashes (at most one pulse, at least 1.4 s apart, within WCAG 2.3.1).
 * Every control is keyboard-operable with a visible focus.
 * `H` hides the interface; the camera button saves the current frame as PNG.
 
@@ -225,6 +216,7 @@ On top of the real Sofia, **„Другата София“** opens six photogra
 | `still`     | `&still=1`           | No parallax or zoom (exact framing)              |
 | `lite`      | `?lite=1`            | Photo mode without WebGL                         |
 | `scene`     | `?scene=ndk`         | Load another scene folder                        |
+| `special`   | `?special=cyberpunk` | Open a „Другата София“ world directly             |
 
 ---
 
@@ -271,7 +263,7 @@ bulgaria-through-the-year/
 |   |-- life/              # Traffic, lamps, fountains, planes, birds, insects, leaves
 |   |-- audio/             # Synthesised sound
 |   |-- special/           # „Другата София“ worlds: registry, plates, lighting, moon, effects, audio
-|   `-- ui/                # Bulgarian menu, pan, demo loop, debug overlay
+|   `-- ui/                # Shared Bulgarian menu, pan, demo loop, debug overlay
 |-- public/
 |   `-- scenes/ndk/        # Processed photos (AVIF + WebP), masks, depth, traffic, special worlds
 |-- tools/                 # Asset preparation (Node + sharp; depth in Python), not run in production
@@ -326,7 +318,7 @@ The build needs nothing but this repository: the processed web assets are commit
 ## 🧪 Tests and QA
 
 ```bash
-npm test             # 36 unit tests
+npm test             # unit tests
 npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8080)
 ```
 
@@ -338,7 +330,8 @@ npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8
 | Sun accuracy                  | Sunrise and sunset vs Open-Meteo on five dates                                 |
 | Traffic                       | 9 states at 4× zoom plus a 5-minute audit                                      |
 | WebGL fallback                | Shader errors, missing WebGL2, failed assets, lost context, `?lite=1`          |
-| Mobile                        | Bottom sheet, clock and pan at six phone sizes                                 |
+| Menu and mobile               | Layout beneath the image, responsive controls, clock and horizontal pan         |
+| Scene transitions             | Previous frame held while new photographs load, then crossfaded                  |
 | Special worlds                | Picker, transitions, moon, Vitosha terrain                                     |
 
 ---
@@ -364,11 +357,11 @@ npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8
 
 1. Open the live site and check that it starts at the current time and weather in Sofia.
 2. Drag the time slider from dawn to night: the light should come from the left in the morning and from the right in the evening.
-3. Switch weather to fog, then rain, then storm; turn on „Без проблясвания“.
-4. Change the date to January and to October to see winter and autumn.
+3. Switch weather to fog, rain and storm. Check that the selected conditions appear in the menu.
+4. Use „Зима“ and „Есен“ to compare the panorama in different seasons.
 5. Turn on the sound.
 6. Open „Другата София“, try two worlds, then press „Обратно към София“.
-7. Press `H` for photo mode and save a frame as PNG.
+7. Use the camera button to save a PNG. Press `H` to hide or restore the menu.
 8. Open `?lite=1` to see the fallback without WebGL.
 9. On a phone, pan the panorama horizontally and use the menu under it.
 
@@ -418,8 +411,6 @@ npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8
 * **Moon texture**: LROC WAC nearside mosaic, NASA/Goddard Space Flight Center/Arizona State University (Public Domain).
 * **[Manrope](https://github.com/sharanda/manrope)** font by The Manrope Project Authors, SIL Open Font License 1.1 (text in [public/THIRD-PARTY-LICENSES.txt](public/THIRD-PARTY-LICENSES.txt)).
 * Build and test tooling, not shipped to visitors: [Vite](https://vite.dev) (MIT), [Playwright](https://playwright.dev) (Apache-2.0), [sharp](https://sharp.pixelplumbing.com) (Apache-2.0, libvips LGPL-3.0).
-
-The app footer has an „Информация и права“ button that shows the same credits.
 
 ---
 
