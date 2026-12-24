@@ -11,7 +11,7 @@ src/
   weather/  precip.js (дъжд, сняг, пръски, мълнии)   now.js (Open-Meteo)
   life/     traffic.js   ground.js (лампи, фонтани, насекоми, листа)   air.js (самолети, птици)   index.js
   audio/    audio.js (Web Audio, само синтез)
-  ui/       ui.js   ui.css   demo.js
+  ui/       menu.js menu.css (общо меню, и за фоторежима)   ui.js   mobile-pan.js   demo.js
 tools/      конвейер за данни (Node + sharp; Python само за дълбочината)
 public/scenes/ndk/   scene.json, photos/*.avif|webp, masks-*.png, geo.png, clouds-*.webp, depth16.png
 tests/      unit/ (node --test)   qa/ (Playwright)

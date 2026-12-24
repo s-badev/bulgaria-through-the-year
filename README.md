@@ -79,7 +79,7 @@ On first load the site starts at the **real date, time and weather in Sofia**. �
 * 🌕 **Photographic moon** with real phases, behind clouds and fog.
 * 🔊 **Synthesised sound**: rain, wind, thunder delayed by distance, city hum, fountains, crickets, birds, a distant plane — off until you turn it on.
 * 🌌 **„Другата София“**: six fantasy worlds, each with day, dusk, night and its own weather.
-* 📱 **Mobile-first controls**: bottom sheet, horizontal pan over the panorama, compact clock.
+* 📱 **Mobile-first controls**: one menu under the photograph, horizontal pan over the panorama, nothing on top of the picture.
 * 🛟 **Never a black screen**: diagnostics and a photo fallback when WebGL fails, plus `?lite=1` without WebGL.
 * ♿ **Accessible**: reduced motion, a „Без проблясвания“ (no flashes) toggle within WCAG 2.3.1, full keyboard control.
 * 📷 **Photo mode** (`H`) and **save frame as PNG**.
@@ -124,7 +124,7 @@ On top of the real Sofia, **„Другата София“** opens six photogra
 ## 🖥️ Implemented Views
 
 * Living photograph (desktop)
-* Controls panel: date, time, play/pause, weather, wind, fog, sound, „Сега“
+* One menu: season, time, play/pause, weather, wind, fog, sound, demo, „Сега“ with the real weather in Sofia
 * Mobile bottom sheet and compact clock
 * Mobile horizontal pan with hint
 * „Другата София“ world picker
@@ -192,7 +192,7 @@ On top of the real Sofia, **„Другата София“** opens six photogra
 
 ### 📱 Mobile
 
-* Bottom sheet controls and a compact clock with play control.
+* The same menu on every screen; wind, fog and sound sit behind „Още“ on narrow ones.
 * Horizontal pan over the full panorama with touch, with a pan hint.
 * Checked at 360×500, 360×640, 390×700, 390×844, 412×915 and 844×390.
 
@@ -271,7 +271,7 @@ bulgaria-through-the-year/
 |   |-- life/              # Traffic, lamps, fountains, planes, birds, insects, leaves
 |   |-- audio/             # Synthesised sound
 |   |-- special/           # „Другата София“ worlds: registry, plates, lighting, moon, effects, audio
-|   `-- ui/                # Bulgarian UI, mobile sheet, clock and pan, demo loop, debug overlay
+|   `-- ui/                # Bulgarian menu, pan, demo loop, debug overlay
 |-- public/
 |   `-- scenes/ndk/        # Processed photos (AVIF + WebP), masks, depth, traffic, special worlds
 |-- tools/                 # Asset preparation (Node + sharp; depth in Python), not run in production
@@ -370,7 +370,7 @@ npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8
 6. Open „Другата София“, try two worlds, then press „Обратно към София“.
 7. Press `H` for photo mode and save a frame as PNG.
 8. Open `?lite=1` to see the fallback without WebGL.
-9. On a phone, pan the panorama horizontally and open the controls sheet.
+9. On a phone, pan the panorama horizontally and use the menu under it.
 
 ---
 
@@ -387,7 +387,7 @@ npm run qa           # state grid + behaviour + sun accuracy (needs preview on 8
 | Photographic moon with phases              | Done        |
 | Synthesised sound                          | Done        |
 | „Другата София“ — six worlds               | Done        |
-| Mobile sheet, clock and pan                | Done        |
+| One menu for all screens, pan              | Done        |
 | WebGL diagnostics, fallback and lite mode  | Done        |
 | Unit tests and Playwright QA               | Done        |
 | Vercel static deployment                   | Done        |
