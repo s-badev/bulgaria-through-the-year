@@ -165,9 +165,10 @@ export function showStaticView({ volcano, special: requestedSpecial, reason = 'i
     const mix = solarMix(timeState.sun), season = timeState.seasonName, w = timeState.effectiveWeather;
     let key;
     if (mix.night > .6) key = season === 'winter' ? 'winter-night' : ['rain', 'storm'].includes(w) ? 'rain-night' : 'night';
-    else if (mix.twilight > .65) key = 'dawn-golden';
     else if (w === 'fog') key = 'fog';
     else if (season === 'winter' || w === 'snow') key = 'winter-snow';
+    // The golden photograph is green and sunny: only for a clear sky outside winter.
+    else if (mix.twilight > .65 && w === 'clear') key = 'dawn-golden';
     else if (season === 'autumn') key = 'autumn';
     else key = 'master';
     return '/scenes/ndk/photos/' + key + '.webp';
