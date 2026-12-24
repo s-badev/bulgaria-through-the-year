@@ -31,12 +31,12 @@ export class Rain {
     const L = clamp(ctx.dayLight), c = [lerp(0.32, 0.80, L), lerp(0.36, 0.84, L), lerp(0.46, 0.90, L)], rot = -Math.atan(this.angle), glow = ctx.blend.lightsOn * 0.25;
     for (let i = 0; i < this.n; i++) {
       const p = this.drops[i], len = 6 + 24 * p.d, w = 0.5 + 0.8 * p.d;
-      sp.add(p.x, p.y, w, len, rot, 1, p.d, 0, c[0] + glow, c[1] + glow * 0.8, c[2] + glow * 0.5, (0.16 + 0.40 * p.d) * (0.6 + 0.4 * L + glow));
+      sp.add(p.x, p.y, w, len, rot, 1, p.d, 0, c[0] + glow, c[1] + glow * 0.8, c[2] + glow * 0.5, (0.12 + 0.60 * p.d) * (0.6 + 0.35 * L + glow));
     }
     for (const s of this.splashes) {
       if (s.t >= 1) continue;
       const r = (1.5 + 5.5 * s.t) * (0.35 + s.sc);
-      sp.add(s.x, s.y, r, r * 0.42, 0, 9, clamp((s.y - 318) / 623 / 1.25 + 0.02), 0, c[0], c[1], c[2], (1 - s.t) * 0.30 * rain);
+      sp.add(s.x, s.y, r, r * 0.42, 0, 9, clamp((s.y - 318) / 623 / 1.25 + 0.02), 0, c[0], c[1], c[2], (1 - s.t) * 0.46 * rain);
     }
   }
 }

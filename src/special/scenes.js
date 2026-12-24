@@ -7,7 +7,7 @@ import { reportSceneError } from '../diagnostics.js';
 import './scenes.css';
 import './lighting.css';
 
-const FADE_MS = 480;
+const FADE_MS = 1700;
 
 /** A photographic layer in the compositor's image coordinates, without another GPU texture. */
 export class SpecialScenes {
@@ -19,6 +19,7 @@ export class SpecialScenes {
     this.id = null;
     this.exiting = false;
     this.sequence = 0;
+    this.revealAt = 0;
     this.layers = [];
     this.inactiveWaiters = [];
     this.manifest = null;
@@ -94,6 +95,7 @@ export class SpecialScenes {
     const old = this.layers;
     this.layers = [layer];
     this.id = id;
+    this.revealAt = performance.now() + FADE_MS;
     this.exiting = false;
     this.root.classList.add('is-active');
     this.layout();
@@ -190,13 +192,10 @@ export class SpecialScenes {
     return light;
   }
 
-  capture() {
-    const layer = this.layers[0];
-    if (!layer) return Promise.resolve(null);
-    const output = document.createElement('canvas'), glCanvas = this.comp.gl.canvas;
-    output.width = glCanvas.width; output.height = glCanvas.height;
-    const rect = layer.plates.root.getBoundingClientRect(), scaleX = output.width / glCanvas.clientWidth, scaleY = output.height / glCanvas.clientHeight;
-    const context = output.getContext('2d');
+  paint(context) {
+    const layer = this.layers[0], glCanvas = this.comp.gl.canvas;
+    if (!layer) return;
+    const rect = layer.plates.root.getBoundingClientRect(), scaleX = glCanvas.width / glCanvas.clientWidth, scaleY = glCanvas.height / glCanvas.clientHeight;
     layer.plates.capture(context, rect.left * scaleX, rect.top * scaleY, rect.width * scaleX, rect.height * scaleY);
     context.save();
     context.translate(rect.left * scaleX, rect.top * scaleY);
@@ -206,6 +205,14 @@ export class SpecialScenes {
     context.restore();
     const overlay = layer.effects?.canvas;
     if (overlay) context.drawImage(overlay, rect.left * scaleX, rect.top * scaleY, rect.width * scaleX, rect.height * scaleY);
+  }
+
+  capture() {
+    const layer = this.layers[0];
+    if (!layer) return Promise.resolve(null);
+    const output = document.createElement('canvas'), glCanvas = this.comp.gl.canvas;
+    output.width = glCanvas.width; output.height = glCanvas.height;
+    this.paint(output.getContext('2d'));
     return new Promise(resolve => output.toBlob(resolve, 'image/png'));
   }
 }

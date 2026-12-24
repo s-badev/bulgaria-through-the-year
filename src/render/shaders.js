@@ -284,7 +284,7 @@ void main(){
     vec3 refl = vec3(0.); float h = 1. / uSize.y;
     float wob = (vnoise(px * vec2(0.5, 0.08) + uTime * 0.6) - .5) * 3. / uSize.x;
     refl += baseAt(suv + vec2(wob, -10. * h)) * .34 + baseAt(suv + vec2(wob * 1.6, -24. * h)) * .28 + baseAt(suv + vec2(wob * 2.2, -44. * h)) * .22 + baseAt(suv + vec2(wob * 3., -72. * h)) * .16;
-    c = c * (1. - 0.42 * wet) + max(refl - 0.06, 0.) * wet * 0.55 + uHazeCol * wet * 0.035;
+    c = c * (1. - 0.62 * wet) + max(refl - 0.05, 0.) * wet * 0.46 + uHazeCol * wet * (0.015 + 0.06 * smoothstep(0.45, 0.62, vnoise(px * vec2(0.012, 0.05))));
   }
   // overcast grade: flatter, cooler; storm darker; falling snow lowers contrast
   float l = luma(c);
@@ -366,11 +366,14 @@ void main(){
     // height above the ground from the calibrated depth: the fog is a layer, the city sinks into it, Vitosha and tower tops stay out
     vec3 Pc = vec3((uv * uSize - uCam.yz) / uCam.x, 1.) * (uCam.w / max(inv, 0.02));
     float hgt = 1. - (Pc.y * uFogP.x + Pc.z * uFogP.y);
-    hgt = mix(hgt, (0.372 - uv.y) / 0.17 * 3.2, mtn);
+    // far towers are cut out of the mountain mask as rough boxes; fog them like the slope behind, or their tops float
+    float mf = max(mtn, smoothstep(0.18, 0.13, inv) * smoothstep(0.375, 0.35, uv.y) * (1. - sky));
+    mf = min(mf + sky, 1.);   // edge pixels are part sky, part slope; the sky behind a low ridge sits in the same layer, so the fog top has no hard edge along it
+    hgt = mix(hgt, (0.372 - uv.y) / 0.17 * 3.2, mf);
     float dist = clamp(0.18 / (inv + 0.07), 0., 1.);
     float wob = (fbm(vec2(uv.x * 2.4 - uTime * 0.012 * (1. + wind * 4.), uv.y * 5.5)) - .5) * 0.5;
-    float layer = fadeDown(uFogP.z + 0.28 + mtn * 0.7, uFogP.z - 0.12 - mtn * 0.5, hgt + wob * (1. + mtn * 1.5));
-    float fd = fog * (0.25 + 0.75 * dist) * layer * (1. - sky);
+    float layer = fadeDown(uFogP.z + 0.28 + mf * 0.7, uFogP.z - 0.12 - mf * 0.5, hgt + wob * (1. + mf * 1.5));
+    float fd = fog * (0.25 + 0.75 * dist) * layer;
     // seen from inside the fog, the low sky is fog too
     fd = max(fd, fog * sky * smoothstep(0.75, 1.5, uFogP.z) * smoothstep(0.02, 0.36, uv.y + wob * 0.1) * 0.9);
     c = mix(c, uFogCol, clamp(fd, 0., 0.96));

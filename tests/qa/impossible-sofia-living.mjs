@@ -21,7 +21,7 @@ try {
     for (const hour of sceneTimes) {
       await page.evaluate(value => window.__app.state.setHour(value), hour);
       await page.waitForFunction(value => Math.abs(window.__app.state.S.hour - value) < .01 && window.__app.special.layers[0].lighting.values, hour);
-      await page.waitForFunction(value => document.querySelector('#specialWorldTime').textContent === `${String(value).padStart(2, '0')}:00`, hour);
+      await page.waitForFunction(value => document.querySelector('#clock').textContent === `${String(value).padStart(2, '0')}:00`, hour);
       await page.waitForTimeout(200);
       const value = await page.evaluate(() => ({ sun: window.__app.state.sun.elevation, ...window.__app.special.layers[0].lighting.values }));
       readings.push(value);

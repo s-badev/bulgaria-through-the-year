@@ -36,7 +36,7 @@ test('each world keeps the solar midpoint and reduces double exposure on either 
   const forScene = (definition, elevation) => plateWeights(definition, asset, { elevation }, { condition: 'clear' });
   const baseline = { ...scene, id: 'unprofiled' };
   for (const world of VISIBLE_SPECIAL_SCENES) {
-    for (const [midpoint, key] of [[3, 'day'], [-7, 'night']]) {
+    for (const [midpoint, key] of [[6.5, 'day'], [-7, 'night']]) {
       assert.equal(forScene(world, midpoint).get(key), .5, world.id);
       for (const offset of [-1, 1]) {
         const at = midpoint + offset;

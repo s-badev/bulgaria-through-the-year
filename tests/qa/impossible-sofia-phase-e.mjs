@@ -20,14 +20,15 @@ fs.mkdirSync(out, { recursive: true });
 const open = (page, id, h = 12) => page.goto(`${base}?qa=1&still=1&special=${id}&date=2026-07-15&h=${h}`);
 const selected = (page, id) => page.waitForFunction(id =>
   window.__app?.special.id === id && !!document.querySelector('.special-world-layer.is-visible'), id);
-const setHour = (page, hour) => page.locator('#specialHour').fill(String(hour));
+const setHour = (page, hour) => page.locator('#hour').fill(String(hour));
 const condition = (page, name) => page.locator(`[data-condition="${name}"]`).click();
 const settled = (page, key, ratio = .995) => page.waitForFunction(({ key, ratio }) => {
   const plates = window.__app?.special.layers[0]?.plates;
   return plates && !plates.pending && (plates.visible.get(key) ?? 0) >= ratio;
 }, { key, ratio });
 async function capture(page, name) {
-  const screenshot = await page.screenshot({ style: '#app > :not(.special-world) { visibility: hidden !important; }' });
+  await page.waitForFunction(() => performance.now() > window.__app.special.revealAt); // the world is revealed gradually
+  const screenshot = await page.screenshot({ style: '#app > :not(#stage), #stage > :not(.special-world) { visibility: hidden !important; }' });
   const photo = sharp(screenshot).resize({ width: 860, withoutEnlargement: true });
   const { channels } = await photo.clone().stats();
   assert(channels.some(channel => channel.mean > 8 && channel.max > 35), `${name}: non-black photograph`);
@@ -54,12 +55,12 @@ try {
     for (const [hour, expected, ratio] of [[8, 'day'], [12, 'day'], [17, 'day'], [21, 'dusk', .55], [2, nightPlate]]) {
       await setHour(day, hour);
       await settled(day, expected, ratio);
-      assert.equal(await day.locator('#specialWorldTime').textContent(), `${String(hour).padStart(2, '0')}:00`);
+      assert.equal(await day.locator('#clock').textContent(), `${String(hour).padStart(2, '0')}:00`);
       await capture(day, `${id}-${String(hour).padStart(2, '0')}`);
     }
     // Capture the actual middle of each blend, where plate geometry differences
     // are the most apparent. Use the shared ephemeris to find those points.
-    for (const [altitude, from, to] of [[3, 'day', 'dusk'], [-7, 'dusk', 'night']]) {
+    for (const [altitude, from, to] of [[6.5, 'day', 'dusk'], [-7, 'dusk', 'night']]) {
       const hour = await day.evaluate(elevation => {
         const { state } = window.__app;
         let low = 14, high = 23.9;
@@ -135,15 +136,15 @@ try {
     const { state } = window.__app;
     state.setHour(state.times.set - .04);
   });
-  await seek.locator('#specialPlay').click();
+  await seek.locator('#play').click();
   await seek.waitForFunction(() => window.__app.state.S.hour > window.__app.state.times.set + .06);
-  await seek.locator('#specialPlay').click();
+  await seek.locator('#play').click();
   await settled(seek, 'dusk', .55);
   await capture(seek, 'planet-sunset-transition');
   await setHour(seek, 23.85);
-  await seek.locator('#specialPlay').click();
+  await seek.locator('#play').click();
   await seek.waitForFunction(() => window.__app.state.S.d === 16);
-  await seek.locator('#specialPlay').click();
+  await seek.locator('#play').click();
   await settled(seek, 'night');
   await seek.close();
   console.log('PASS rapid seeks with delayed decode, sunset, midnight and retained photo');
@@ -166,44 +167,36 @@ try {
     await open(mobile, 'flood');
     await selected(mobile, 'flood');
     await mobile.locator('.loading').waitFor({ state: 'hidden' });
-    await mobile.waitForFunction(() => getComputedStyle(window.__app.special.layers[0]).opacity === '1');
-    assert(await mobile.locator('#mobileClock').isVisible());
-    assert(!await mobile.locator('#panel').isVisible());
+    await mobile.waitForFunction(() => performance.now() > window.__app.special.revealAt);
+    assert(await mobile.locator('#clock').isVisible());
     assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await mobile.evaluate(() => {
-      const nav = document.querySelector('.special-nav');
-      const panel = document.querySelector('#panel');
-      return nav.closest('#specialControls .special-settings') !== null && panel.inert && getComputedStyle(panel).visibility === 'hidden';
-    }), 'scene navigation clear of the clock and controls');
+      const back = document.querySelector('#back');
+      return back.closest('#menu #rowWorlds') !== null && document.querySelectorAll('#stage button, #stage input, #stage a').length === 0;
+    }), 'scene navigation is in the menu and nothing lies on the photograph');
     await mobile.screenshot({ path: `${out}/flood-${width}x${height}.jpg`, type: 'jpeg', quality: 75 });
-    await mobile.locator('#mobileOpen').tap();
     assert.equal(await mobile.locator('#specialDate').count(), 0, 'calendar removed from special controls');
-    for (const selector of ['#specialHour', '#specialChange', '#specialBack', '#specialPlay']) {
+    for (const selector of ['#hour', '[data-special="planet"]', '#back', '#play']) {
+      await mobile.locator(selector).scrollIntoViewIfNeeded();
       const rect = await mobile.locator(selector).boundingBox();
       assert(rect.width >= 44 && rect.height >= 44, `${width}x${height} ${selector} touch target`);
     }
     assert.equal(await mobile.locator('#specialIntensity, #specialVolume, #specialSound').count(), 0, 'special panel has no redundant volume or intensity controls');
     assert.equal(await mobile.evaluate(() => window.__app.sound.ctx), null);
-    // Sound is shared with the main scene and reached through the mobile More menu.
-    await mobile.locator('#moreBtn').tap();
-    await mobile.locator('#soundBtn').tap();
+    // Sound is shared with the main scene.
+    await mobile.locator('#sound').tap();
     await mobile.waitForFunction(() => window.__app.sound.ctx.state === 'running' && window.__app.sound.rainLowG.gain.value > .02 && window.__app.sound.rainG.gain.value < .01);
-    await mobile.locator('#mobileOpen').tap();
     await condition(mobile, 'storm');
     await mobile.evaluate(() => window.__app.special.setIntensity(1));
     await mobile.waitForFunction(() => window.__app.sound.rainG.gain.value > .12);
     await mobile.evaluate(() => { window.__app.special.layers[0].effects.nextFlash = -1; });
     await mobile.waitForFunction(() => window.__app.sound.voices.size > 0);
-    await mobile.locator('#moreBtn').tap();
-    await mobile.locator('#soundBtn').tap();
+    await mobile.locator('#sound').tap();
     await mobile.waitForFunction(() => !window.__app.sound.on && window.__app.sound.voices.size === 0 && window.__app.sound.master.gain.value < .02);
-    await mobile.locator('#mobileOpen').tap();
-    await mobile.locator('#specialChange').tap();
     assert.equal(await mobile.locator('[data-special]:enabled').count(), 6);
     await mobile.locator('[data-special="abandoned"]').tap();
     await selected(mobile, 'abandoned');
-    await mobile.locator('#mobileOpen').tap();
-    await mobile.locator('#specialBack').tap();
+    await mobile.locator('#back').tap();
     await mobile.waitForFunction(() => !window.__app.special.id && !window.__app.sound.specialId);
     await mobile.waitForFunction(() => !document.querySelector('.special-world-layer'));
     await mobile.close();

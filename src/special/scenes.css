@@ -1,4 +1,4 @@
-.special-world { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; visibility: hidden; }
+.special-world { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; visibility: hidden; }
 .special-world.is-active { visibility: visible; }
 .special-world-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 480ms ease; }
 .special-world-layer.is-visible { opacity: 1; }
@@ -29,3 +29,11 @@
 .special-world.is-reduced .special-neon .special-atmosphere { opacity: var(--special-neon, .6); }
 .special-world.is-reduced .special-world-layer { transition: none; }
 @media (prefers-reduced-motion: reduce) { .special-world-layer { transition: none; } .special-atmosphere { animation: none !important; opacity: .3; } }
+
+@property --rv { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.special-world-layer { transition: --rv 1600ms cubic-bezier(.45,.05,.25,1), opacity 1600ms ease; opacity: 1; --rv: 0%;
+  -webkit-mask-image: linear-gradient(var(--dir, 0deg), #000 calc(var(--rv) * 1.35 - 35%), transparent calc(var(--rv) * 1.35)); mask-image: linear-gradient(var(--dir, 0deg), #000 calc(var(--rv) * 1.35 - 35%), transparent calc(var(--rv) * 1.35)); }
+.special-world-layer.is-visible { --rv: 100%; }
+.special-flood { --dir: 0deg; } .special-snow, .special-planet-atmosphere { --dir: 180deg; } .special-dust { --dir: 90deg; } .special-quiet-haze { --dir: 20deg; }
+.special-neon { -webkit-mask-image: radial-gradient(circle at 48% 54%, #000 calc(var(--rv) * 1.3 - 30%), transparent calc(var(--rv) * 1.3)); mask-image: radial-gradient(circle at 48% 54%, #000 calc(var(--rv) * 1.3 - 30%), transparent calc(var(--rv) * 1.3)); }
+@media (prefers-reduced-motion: reduce) { .special-world-layer { transition: none; } }

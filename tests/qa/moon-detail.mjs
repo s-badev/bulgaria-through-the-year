@@ -7,11 +7,11 @@ const base = `http://127.0.0.1:${process.argv[2] || 8080}/`;
 const pass = process.argv[3] || 'after';
 const directory = `tests/qa-out/moon-detail/${pass}`;
 const cases = [
-  ['day', '2026-07-21', 14, 'clear'],
+  ['day', '2026-07-21', 18, 'clear'],
   ['twilight', '2026-07-21', 21.25, 'clear'],
   ['22-full', '2026-07-28', 22, 'clear'],
   ['02-full', '2026-07-29', 2, 'clear'],
-  ['quarter', '2026-07-21', 23.75, 'clear'],
+  ['quarter', '2026-07-21', 22.75, 'clear'],
   ['waning', '2026-07-06', 2, 'clear'],
   ['cloud-edge', '2026-07-29', 2, 'cloudy'],
 ];

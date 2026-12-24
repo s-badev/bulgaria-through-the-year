@@ -20,7 +20,9 @@ export function mapWeather(cur) {
     fog: clamp(Math.max(fog, raining ? 0.12 : 0)), storm: storm ? 1 : 0,
   };
   const preset = storm ? 'storm' : snowing ? 'snow' : raining ? 'rain' : fog > 0.5 ? 'fog' : cloud > 0.55 ? 'cloudy' : 'clear';
-  const label = { clear: 'ясно', cloudy: 'облачно', fog: 'мъгла', rain: 'дъжд', storm: 'буря', snow: 'сняг' }[preset];
+  // the words say what is really there, also when no button matches it exactly
+  const falling = storm ? 'буря' : snowing ? 'сняг' : raining ? 'дъжд' : '';
+  const label = falling ? falling + (env.fog > 0.5 ? ' и мъгла' : '') : env.fog > 0.5 ? 'мъгла' : cloud > 0.55 ? 'облачно' : cloud >= 0.2 ? 'разкъсана облачност' : 'ясно';
   return { env, preset, label, wind: clamp((cur.wind_speed_10m ?? 0) / 45), fogLvl: clamp(0.35 + (2000 - Math.min(vis, 2000)) / 2000 * 0.5), temperature: cur.temperature_2m, windKmh: cur.wind_speed_10m, cloudPct: Math.round(cloud * 100) };
 }
 export async function fetchNow(location, { timeout = 6000, fetchImpl = fetch } = {}) {

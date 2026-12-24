@@ -27,13 +27,13 @@ const disc = page => page.locator('.special-moon-sprite');
 const capture = (page, name) => page.screenshot({ path: `${output}/${name}.jpg`, type: 'jpeg', quality: 86 });
 const opacity = page => disc(page).evaluate(canvas => canvas.parentElement.hidden ? 0 : +canvas.style.opacity);
 async function seek(page, hour) {
-  await page.locator('#specialHour').fill(String(hour));
+  await page.locator('#hour').fill(String(hour));
   const frame = await page.evaluate(() => window.__app.clock.frame);
   await page.waitForFunction(({ hour, frame }) => {
     const { special, state, clock } = window.__app;
     return clock.frame > frame + 1 && Math.abs(state.S.hour - hour) < .011 && !special.layers[0].plates.pending;
   }, { hour, frame });
-  await page.waitForFunction(clock => document.querySelector('#readout b')?.textContent.endsWith(clock), formatClock(hour));
+  await page.waitForFunction(clock => document.querySelector('#clock')?.textContent === clock, formatClock(hour));
 }
 
 async function geometry(page) {
@@ -50,13 +50,13 @@ async function geometry(page) {
     };
     return { x, y, u: (x - photo.x) / photo.width, v: (y - photo.y) / photo.height,
       width: moon.width, height: moon.height, diameter: radius * 2 / photo.width,
-      overlap: ['.title', '.tr', '#mobileClock', '#panel', '#mobileOpen'].some(intersects) };
+      overlap: ['#menu', '#show'].some(intersects) };
   });
 }
 
 async function drag(page) {
   const cdp = await page.context().newCDPSession(page);
-  const { width, height } = page.viewportSize(), y = height * .48;
+  const { width, height } = page.viewportSize(), y = height * .2;
   const send = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y, id: 0 }] });
   await send('touchStart', width * .66);
   for (let step = 1; step <= 8; step++) await send('touchMove', width * .66 - step * 5);
@@ -115,10 +115,10 @@ try {
     await seek(page, sunrise + .25);
     assert(!await disc(page).isVisible());
     await seek(page, 20.95);
-    await page.locator('#specialPlay').click();
+    await page.locator('#play').click();
     await page.waitForFunction(() => window.__app.state.S.hour >= 21);
-    await page.locator('#specialPlay').click();
-    assert.equal(await page.locator('#specialPlay').textContent(), 'Пусни');
+    await page.locator('#play').click();
+    assert.equal(await page.locator('#play').getAttribute('aria-label'), 'Пусни деня');
     const paused = await page.evaluate(() => window.__app.state.S.hour);
     await page.waitForTimeout(120);
     assert.equal(await page.evaluate(() => window.__app.state.S.hour), paused);
@@ -150,7 +150,6 @@ try {
     const mobile = width < 1000;
     const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
     monitor(page);
-    if (mobile) await page.addInitScript(() => sessionStorage.setItem('btty.panHintSeen', '1'));
     await page.goto(url('abandoned', 21));
     await ready(page, 'abandoned');
     await page.locator('.loading').waitFor({ state: 'hidden' });
@@ -194,9 +193,9 @@ try {
   const fingerprint = () => disc(motion).evaluate(canvas => canvas.toDataURL());
   const initial = await fingerprint();
   const anchor = await geometry(motion);
-  await motion.locator('#specialPlay').click();
+  await motion.locator('#play').click();
   await motion.waitForFunction(() => window.__app.state.S.hour > 21.16);
-  await motion.locator('#specialPlay').click();
+  await motion.locator('#play').click();
   const pausedCloud = await fingerprint();
   assert.notEqual(pausedCloud, initial, 'foreground wisps move with simulation time');
   await motion.waitForTimeout(150);
@@ -220,13 +219,11 @@ try {
     await lite.goto(url(id, 21, true));
     await disc(lite).waitFor();
     assert(await opacity(lite) > .44);
-    await lite.locator('.static-panel-toggle').tap();
     await capture(lite, `${id}-lite-390x844`);
     const offset = await disc(lite).evaluate(canvas => canvas.getBoundingClientRect().left);
     await drag(lite);
     assert(Math.abs(await disc(lite).evaluate(canvas => canvas.getBoundingClientRect().left) - offset) > 20);
-    await lite.locator('.static-panel-toggle').tap();
-    await lite.locator('#fallbackHour').fill('12');
+    await lite.locator('#hour').fill('12');
     assert(!await disc(lite).isVisible(), 'lite follows manual solar time');
     assert.equal(await lite.evaluate(() => window.webglAttempts), 0);
     assert.equal(await lite.locator('#gl').count(), 0);

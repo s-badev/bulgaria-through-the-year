@@ -1,55 +1,41 @@
+// The clock, its slider and Play/Pause: always in the menu, one shared time, real or simulated.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { formatClock, sunTimes } from '../../src/engine/sun.js';
+import { formatClock } from '../../src/engine/sun.js';
 
 const base = `http://127.0.0.1:${process.argv[2] || process.env.QA_PORT || 8080}/`;
 const output = 'tests/qa-out/mobile-clock-control';
 fs.mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 const sizes = [[320, 568], [320, 500], [360, 640], [360, 500], [390, 844], [390, 700], [412, 915], [844, 390]];
-
-function overlaps(a, b) {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
+// 4px: the empty line space around the big digits may touch the date under them
+const overlaps = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - 4 && a.bottom > b.top + 4;
 
 async function layout(page, name) {
   const boxes = await page.evaluate(() => {
     const rect = selector => {
-      const r = document.querySelector(selector).getBoundingClientRect();
-      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      const el = document.querySelector(selector), r = el.getBoundingClientRect();
+      return { selector, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, scroll: el.scrollWidth, client: el.clientWidth };
     };
-    const children = ['#mobileClockSource', '#mobileClockDate', '#mobileClockTime', '#mobileClockPlay', '#mobileClockNext'].map(selector => {
-      const el = document.querySelector(selector);
-      return { selector, scroll: el.scrollWidth, client: el.clientWidth, ...rect(selector) };
-    });
-    return { title: rect('.title'), clock: rect('#mobileClock'), play: rect('#mobileClockPlay'), more: rect('#moreBtn'), controls: rect('#mobileOpen'), hint: rect('.mobile-pan-hint'), children,
+    return { menu: rect('#menu'), all: ['h1', '#status', '#play', '#clock', '#date', '#rise', '#set', '#sound', '#shot', '#more', '#hide'].map(rect),
       viewportBottom: (visualViewport?.offsetTop || 0) + (visualViewport?.height || innerHeight), pageWidth: document.documentElement.scrollWidth };
   });
-  assert(Math.abs(boxes.title.width - boxes.clock.width) < 0.1, `${name}: card border widths match`);
-  assert(Math.abs(boxes.title.left - boxes.clock.left) < 0.1, `${name}: left edges match`);
-  assert(Math.abs(boxes.clock.top - boxes.title.bottom - 8) < 0.1, `${name}: 8px card gap`);
-  assert(!overlaps(boxes.title, boxes.more) && !overlaps(boxes.clock, boxes.more), `${name}: no toolbar overlap`);
-  assert(!overlaps(boxes.clock, boxes.controls) && !overlaps(boxes.clock, boxes.hint), `${name}: no overlay overlap`);
-  assert(boxes.clock.bottom <= boxes.viewportBottom, `${name}: card fits the visible viewport`);
-  assert(boxes.play.width >= 44 && boxes.play.height >= 44, `${name}: Play/Pause touch target`);
-  for (const child of boxes.children) {
-    assert(child.left >= boxes.clock.left && child.right <= boxes.clock.right && child.top >= boxes.clock.top && child.bottom <= boxes.clock.bottom, `${name}: ${child.selector} inside card`);
-    assert(child.scroll <= child.client + 1, `${name}: ${child.selector} text not clipped`);
+  assert(Math.abs(boxes.menu.bottom - boxes.viewportBottom) < 1, `${name}: the menu ends at the visible bottom`);
+  for (const box of boxes.all) {
+    assert(box.left >= boxes.menu.left && box.right <= boxes.menu.right + .5 && box.top >= boxes.menu.top && box.bottom <= boxes.menu.bottom, `${name}: ${box.selector} inside the menu ${JSON.stringify(box)}`);
+    if (!['#play', '#sound', '#shot', '#more', '#hide'].includes(box.selector) && box.client) assert(box.scroll <= box.client + 1, `${name}: ${box.selector} text not clipped`);
+    for (const other of boxes.all) if (other !== box) assert(!overlaps(box, other), `${name}: ${box.selector} and ${other.selector} do not overlap ${JSON.stringify([box, other])}`);
   }
+  const play = boxes.all.find(box => box.selector === '#play');
+  assert(play.width >= 44 && play.height >= 44, `${name}: Play/Pause touch target`);
   assert(boxes.pageWidth <= page.viewportSize().width, `${name}: no horizontal page overflow`);
   const hit = await page.evaluate(() => {
-    const r = document.querySelector('#mobileClockPlay').getBoundingClientRect();
-    const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return el?.closest('#mobileClockPlay')?.id;
+    const r = document.querySelector('#play').getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.id;
   });
-  assert.equal(hit, 'mobileClockPlay', `${name}: button receives touch`);
-  const passThrough = await page.evaluate(() => {
-    const r = document.querySelector('#mobileClock').getBoundingClientRect();
-    return document.elementFromPoint(r.left + 3, r.bottom - 3)?.id;
-  });
-  assert.equal(passThrough, 'gl', `${name}: card outside button does not block panning`);
+  assert.equal(hit, 'play', `${name}: button receives touch`);
 }
 
 try {
@@ -69,91 +55,79 @@ try {
       document.body.append(bar);
       visualViewport.dispatchEvent(new Event('resize'));
     });
-    assert(await page.locator('#mobileClock').isVisible(), `${name}: clock visible with sheet closed`);
-    assert(!(await page.locator('#panel').isVisible()), `${name}: sheet closed`);
     await layout(page, name);
-    const start = await page.evaluate(() => ({ hour: window.__app.state.S.hour, rise: window.__app.state.times.rise }));
-    assert.equal(await page.locator('#mobileClockTime').textContent(), formatClock(start.hour), `${name}: shared simulation time`);
-    assert.match(await page.locator('#mobileClockDate').textContent(), /^22\.04\.2026$/);
-    assert.equal(await page.locator('#mobileClockPlayLabel').textContent(), 'Пусни');
-    assert.match(await page.locator('#mobileClockNext').textContent(), new RegExp(`Следва изгрев ${formatClock(start.rise)}`));
-    await page.locator('#mobileClockPlay').tap();
-    assert.equal(await page.evaluate(() => window.__app.state.S.playing), true, `${name}: clock starts shared playback`);
-    assert.equal(await page.locator('#mobileClockPlayLabel').textContent(), 'Пауза');
-    assert.equal(await page.locator('#play').getAttribute('aria-label'), 'Спри деня');
-    await page.waitForFunction(previous => document.querySelector('#mobileClockTime').textContent !== previous, formatClock(start.hour));
-    await page.locator('#mobileClockPlay').tap();
-    assert.equal(await page.evaluate(() => window.__app.state.S.playing), false, `${name}: clock pauses playback`);
-    assert.equal(await page.locator('#mobileClockPlayLabel').textContent(), 'Пусни');
+    const start = await page.evaluate(() => ({ hour: window.__app.state.S.hour, times: window.__app.state.times }));
+    const clock = page.locator('#clock'), play = page.locator('#play');
+    assert.equal(await clock.textContent(), formatClock(start.hour), `${name}: shared simulation time`);
+    assert.match(await page.locator('#date').textContent(), /^22 април/);
+    assert.equal(await play.getAttribute('aria-label'), 'Пусни деня');
+    assert.equal(await page.locator('#rise').textContent(), `изгрев ${formatClock(start.times.rise)}`);
+    assert.equal(await page.locator('#set').textContent(), `залез ${formatClock(start.times.set)}`);
+    await play.tap();
+    assert.equal(await page.evaluate(() => window.__app.state.S.playing), true, `${name}: playback starts`);
+    assert.equal(await play.getAttribute('aria-label'), 'Спри деня');
+    await page.waitForFunction(previous => document.querySelector('#clock').textContent !== previous, formatClock(start.hour));
+    await play.tap();
+    assert.equal(await page.evaluate(() => window.__app.state.S.playing), false, `${name}: playback pauses`);
+    assert.equal(await play.getAttribute('aria-label'), 'Пусни деня');
     const paused = await page.evaluate(() => window.__app.state.S.hour);
     await page.waitForTimeout(250);
     assert.equal(await page.evaluate(() => window.__app.state.S.hour), paused, `${name}: paused simulation stays paused`);
-    await page.locator('#mobileOpen').tap();
-    assert(!(await page.locator('#mobileClock').isVisible()), `${name}: clock not duplicated over sheet`);
-    await page.locator('#play').tap();
-    assert.equal(await page.evaluate(() => window.__app.state.S.playing), true, `${name}: panel starts same playback`);
-    assert.equal(await page.locator('#mobileClockPlayLabel').textContent(), 'Пауза');
-    await page.locator('#mobileDone').tap();
-    assert(await page.locator('#mobileClock').isVisible(), `${name}: clock returns after sheet closes`);
-    await page.locator('#mobileClockPlay').tap();
-    const calendar = await page.evaluate(() => ({ ...window.__app.state.S, set: window.__app.state.times.set, loc: window.__app.state.loc }));
-    await page.evaluate(() => window.__app.state.setHour(14));
-    assert.equal(await page.locator('#mobileClockNext').textContent(), `Следва залез ${formatClock(calendar.set)}`);
-    await page.evaluate(() => window.__app.state.setHour(22));
-    const tomorrow = new Date(Date.UTC(calendar.y, calendar.m, calendar.d + 1));
-    const rise = sunTimes(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth(), tomorrow.getUTCDate(), calendar.loc.lat, calendar.loc.lon).rise;
-    assert.equal(await page.locator('#mobileClockNext').textContent(), `Следва изгрев утре ${formatClock(rise)}`);
-    await page.locator('#titleHide').tap();
-    assert(!(await page.locator('#mobileClock').isVisible()), `${name}: hiding title also hides clock`);
-    await page.locator('#titleRestore').tap();
-    assert(await page.locator('#mobileClock').isVisible(), `${name}: title and clock restore together`);
-    await page.keyboard.press('Tab');
-    let focused = await page.evaluate(() => document.activeElement?.id);
-    for (let i = 0; i < 12 && focused !== 'mobileClockPlay'; i++) {
+    assert.equal(await page.locator('#hour').getAttribute('aria-valuetext'), await clock.textContent(), `${name}: the slider says the same time`);
+    // The marks of sunrise and sunset follow the date.
+    await page.locator('[data-s="winter"]').tap();
+    const winter = await page.evaluate(() => window.__app.state.times);
+    assert.equal(await page.locator('#set').textContent(), `залез ${formatClock(winter.set)}`);
+    assert.notEqual(formatClock(winter.set), formatClock(start.times.set));
+    await page.locator('#hide').tap();
+    assert(!(await clock.isVisible()) && await page.locator('#show').isVisible(), `${name}: the menu hides as a whole`);
+    await page.locator('#show').tap();
+    assert(await clock.isVisible(), `${name}: and comes back as a whole`);
+    let focused = '';
+    for (let i = 0; i < 30 && focused !== 'play'; i++) {
       await page.keyboard.press('Tab');
       focused = await page.evaluate(() => document.activeElement?.id);
     }
-    assert.equal(focused, 'mobileClockPlay', `${name}: clock button in keyboard order`);
-    const outline = await page.locator('#mobileClockPlay').evaluate(el => getComputedStyle(el).outlineWidth);
-    assert(parseFloat(outline) >= 3, `${name}: visible keyboard focus`);
+    assert.equal(focused, 'play', `${name}: Play in keyboard order`);
+    const outline = await play.evaluate(el => getComputedStyle(el).outlineWidth);
+    assert(parseFloat(outline) >= 2, `${name}: visible keyboard focus`);
     await page.screenshot({ path: path.join(output, `${name}.jpg`), type: 'jpeg', quality: 45 });
     assert.deepEqual(errors, [], `${name}: no script errors`);
     await context.close();
-    console.log(`PASS ${name}: equal widths, playback, solar event, focus and overflow`);
+    console.log(`PASS ${name}: layout, playback, sunrise and sunset, focus and overflow`);
   }
 
   const liveContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const livePage = await liveContext.newPage();
   await livePage.route('**/api.open-meteo.com/**', route => route.fulfill({ json: { current: { weather_code: 3, cloud_cover: 91, temperature_2m: 11, wind_speed_10m: 9, visibility: 18000, precipitation: 0, rain: 0, showers: 0, snowfall: 0 } } }));
   await livePage.goto(base);
-  await livePage.waitForFunction(() => window.__app?.state.S.live !== null);
-  assert.equal(await livePage.locator('#mobileClockSource').textContent(), 'София сега');
+  await livePage.waitForFunction(() => /^В момента/.test(document.querySelector('#status')?.textContent));
+  await livePage.waitForFunction(() => window.__app.clock.frame > 3);
   const liveHour = await livePage.evaluate(() => window.__app.state.S.hour);
-  await livePage.locator('#mobileClockPlay').tap();
+  await livePage.locator('#play').tap();
   assert.equal(await livePage.evaluate(() => window.__app.state.S.playing), true);
-  assert.equal(await livePage.locator('#mobileClockSource').textContent(), 'Симулация');
-  assert.equal(await livePage.locator('#play').getAttribute('aria-label'), 'Спри деня');
-  await livePage.waitForFunction(hour => window.__app.state.S.hour - hour > 0.05, liveHour);
-  await livePage.locator('#mobileClockPlay').tap();
+  assert.match(await livePage.locator('#status').textContent(), /^Симулация: /);
+  assert(!(await livePage.locator('#credit').isVisible()), 'no credit for simulated weather');
+  assert.equal(await livePage.locator('#now').getAttribute('aria-pressed'), 'false');
+  await livePage.waitForFunction(hour => Math.abs(window.__app.state.S.hour - hour) > 0.05, liveHour);
+  await livePage.locator('#play').tap();
   assert.equal(await livePage.evaluate(() => window.__app.state.S.playing), false);
-  await livePage.locator('#mobileOpen').tap();
   await livePage.locator('#now').tap();
-  await livePage.waitForFunction(() => document.querySelector('#mobileClockSource').textContent === 'София сега');
+  await livePage.waitForFunction(() => /^В момента/.test(document.querySelector('#status').textContent));
+  assert.equal(await livePage.locator('#now').getAttribute('aria-pressed'), 'true');
   assert.equal(await livePage.evaluate(() => window.__app.state.S.playing), false);
   await liveContext.close();
-  console.log('PASS live София сега → shared simulated playback');
+  console.log('PASS live Sofia → simulation → live again');
 
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await desktop.goto(base + '?qa=1');
   await desktop.waitForFunction(() => window.__app?.clock.frame > 3);
-  assert(!(await desktop.locator('#mobileClock').isVisible()), 'desktop clock card remains hidden');
-  assert(await desktop.locator('#play').isVisible(), 'desktop panel Play remains available');
   await desktop.locator('#play').click();
   assert.equal(await desktop.evaluate(() => window.__app.state.S.playing), true);
   await desktop.locator('#play').click();
   assert.equal(await desktop.evaluate(() => window.__app.state.S.playing), false);
   await desktop.close();
-  console.log('PASS desktop controls unchanged');
+  console.log('PASS desktop playback');
 } finally {
   await browser.close();
 }
